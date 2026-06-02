@@ -343,6 +343,10 @@ function ImportPage() {
 
   async function doImport() {
     if (!user || validRows.length === 0) return;
+    if (!accountId) {
+      toast.error("Choose a default account before importing.");
+      return;
+    }
     setImporting(true);
     const payload = validRows.map(p => ({
       user_id: user.id,
@@ -350,10 +354,11 @@ function ImportPage() {
       description: p.description,
       amount: p.amount,
       type: p.type,
-      account_id: accountId || null,
+      account_id: accountId,
       category_id: p.category ?? null,
       notes: p.notes ?? null,
     }));
+
     // batch in chunks of 500
     let inserted = 0;
     for (let i = 0; i < payload.length; i += 500) {
