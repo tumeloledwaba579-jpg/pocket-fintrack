@@ -390,14 +390,14 @@ function TransactionsPage() {
   );
 }
 
-function TransactionDialog({ accounts, categories, rules, userId, existing, onSaved }: {
-  accounts: Account[]; categories: Category[]; rules: CategoryRule[]; userId?: string; existing?: Tx; onSaved: () => void;
+function TransactionDialog({ accounts, categories, rules, userId, existing, defaultAccountId, onSaved }: {
+  accounts: Account[]; categories: Category[]; rules: CategoryRule[]; userId?: string; existing?: Tx; defaultAccountId?: string; onSaved: () => void;
 }) {
   const [type, setType] = useState<"expense" | "income">(existing?.type ?? "expense");
   const [amount, setAmount] = useState(existing ? String(existing.amount) : "");
   const [description, setDescription] = useState(existing?.description ?? "");
   const [date, setDate] = useState(existing?.occurred_on ?? new Date().toISOString().slice(0, 10));
-  const [accountId, setAccountId] = useState<string>(existing?.account_id ?? accounts[0]?.id ?? "");
+  const [accountId, setAccountId] = useState<string>(existing?.account_id ?? defaultAccountId ?? accounts[0]?.id ?? "");
   const [categoryId, setCategoryId] = useState<string>(existing?.category_id ?? "");
   const [categoryAuto, setCategoryAuto] = useState(false);
   const [notes, setNotes] = useState(existing?.notes ?? "");
