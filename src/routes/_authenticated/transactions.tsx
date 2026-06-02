@@ -509,14 +509,15 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
             <Input type="date" required value={date} onChange={e => setDate(e.target.value)} />
           </div>
           <div className="space-y-2">
-            <Label>Account</Label>
+            <Label>Account <span className="text-destructive">*</span></Label>
             <Select value={accountId} onValueChange={setAccountId}>
-              <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder="Select an account…" /></SelectTrigger>
               <SelectContent>
                 {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
+
         </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between">
