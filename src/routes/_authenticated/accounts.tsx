@@ -125,6 +125,13 @@ function AccountsPage() {
             <CardContent>
               <div className="font-serif text-3xl font-semibold tabular-nums">{formatCurrency(currentBalance(acc), acc.currency)}</div>
               <p className="mt-1 text-xs text-muted-foreground">Started at {formatCurrency(Number(acc.starting_balance), acc.currency)}</p>
+              <Link
+                to="/transactions"
+                search={{ account: acc.id }}
+                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                View transactions <ArrowRight className="h-3 w-3" />
+              </Link>
             </CardContent>
           </Card>
         ))}
