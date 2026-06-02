@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { formatDate, type Account, type Category, type Tx } from "@/lib/finance";
-import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet } from "lucide-react";
+import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet, ArrowRightLeft } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserCurrency } from "@/hooks/use-currency";
@@ -75,8 +75,9 @@ function TransactionsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const [open, setOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [editing, setEditing] = useState<Tx | null>(null);
-  const [filterType, setFilterType] = useState<"all" | "income" | "expense">("all");
+  const [filterType, setFilterType] = useState<"all" | "income" | "expense" | "transfer">("all");
   const [searchText, setSearchText] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -85,10 +86,15 @@ function TransactionsPage() {
     navigate({ search: (prev: SearchParams) => ({ ...prev, account: val === "all" ? undefined : val }), replace: true });
 
 
+
   const filtered = useMemo(() => {
     if (!data) return [];
     return data.transactions.filter(t => {
-      if (filterType !== "all" && t.type !== filterType) return false;
+      if (filterType === "transfer" && !t.transfer_group_id) return false;
+      if (filterType !== "all" && filterType !== "transfer") {
+        if (t.transfer_group_id) return false;
+        if (t.type !== filterType) return false;
+      }
       if (accountFilter !== "all" && t.account_id !== accountFilter) return false;
       if (searchText && !t.description.toLowerCase().includes(searchText.toLowerCase())) return false;
       if (fromDate && t.occurred_on < fromDate) return false;
@@ -98,13 +104,21 @@ function TransactionsPage() {
   }, [data, filterType, accountFilter, searchText, fromDate, toDate]);
 
 
-  async function remove(id: string) {
-    const { error } = await supabase.from("transactions").delete().eq("id", id);
-    if (error) return toast.error(error.message);
+
+  async function remove(tx: Tx) {
+    if (tx.transfer_group_id) {
+      if (!confirm("Delete both sides of this transfer?")) return;
+      const { error } = await supabase.from("transactions").delete().eq("transfer_group_id", tx.transfer_group_id);
+      if (error) return toast.error(error.message);
+    } else {
+      const { error } = await supabase.from("transactions").delete().eq("id", tx.id);
+      if (error) return toast.error(error.message);
+    }
     toast.success("Deleted");
     qc.invalidateQueries({ queryKey: ["transactions-page"] });
     qc.invalidateQueries({ queryKey: ["dashboard"] });
   }
+
 
   async function runDueRecurring() {
     if (!user || !data) return;
@@ -197,24 +211,40 @@ function TransactionsPage() {
             <Download className="mr-2 h-4 w-4" /> Export CSV
           </Button>
           {hasAccounts ? (
-            <Dialog open={open} onOpenChange={setOpen}>
-              <DialogTrigger asChild>
-                <Button><Plus className="mr-2 h-4 w-4" /> New transaction</Button>
-              </DialogTrigger>
-              <TransactionDialog
-                accounts={data.accounts}
-                categories={data.categories}
-                rules={data.rules}
-                userId={user?.id}
-                defaultAccountId={accountFilter !== "all" ? accountFilter : undefined}
-                onSaved={closeAll}
-              />
-            </Dialog>
+            <>
+              <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline" disabled={data.accounts.length < 2}>
+                    <ArrowRightLeft className="mr-2 h-4 w-4" /> Transfer
+                  </Button>
+                </DialogTrigger>
+                <TransferDialog
+                  accounts={data.accounts}
+                  userId={user?.id}
+                  defaultFromAccountId={accountFilter !== "all" ? accountFilter : undefined}
+                  onSaved={() => { setTransferOpen(false); closeAll(); }}
+                />
+              </Dialog>
+              <Dialog open={open} onOpenChange={setOpen}>
+                <DialogTrigger asChild>
+                  <Button><Plus className="mr-2 h-4 w-4" /> New transaction</Button>
+                </DialogTrigger>
+                <TransactionDialog
+                  accounts={data.accounts}
+                  categories={data.categories}
+                  rules={data.rules}
+                  userId={user?.id}
+                  defaultAccountId={accountFilter !== "all" ? accountFilter : undefined}
+                  onSaved={closeAll}
+                />
+              </Dialog>
+            </>
           ) : (
             <Button asChild>
               <Link to="/accounts"><Plus className="mr-2 h-4 w-4" /> Add an account first</Link>
             </Button>
           )}
+
         </div>
       </div>
 
@@ -266,7 +296,9 @@ function TransactionsPage() {
               <SelectItem value="all">All types</SelectItem>
               <SelectItem value="income">Income</SelectItem>
               <SelectItem value="expense">Expense</SelectItem>
+              <SelectItem value="transfer">Transfers</SelectItem>
             </SelectContent>
+
           </Select>
           <Select value={accountFilter} onValueChange={setAccountFilter}>
             <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
@@ -314,19 +346,30 @@ function TransactionsPage() {
                   {filtered.map(t => (
                     <tr key={t.id} className="border-b border-border last:border-0 hover:bg-muted/30">
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(t.occurred_on)}</td>
-                      <td className="px-4 py-3 font-medium">{t.description}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{catName(t.category_id)}</td>
+                      <td className="px-4 py-3 font-medium">
+                        <span className="inline-flex items-center gap-2">
+                          {t.transfer_group_id && (
+                            <Badge variant="secondary" className="gap-1 text-[10px]">
+                              <ArrowRightLeft className="h-3 w-3" />Transfer
+                            </Badge>
+                          )}
+                          {t.description}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{t.transfer_group_id ? "—" : catName(t.category_id)}</td>
                       <td className="px-4 py-3 text-muted-foreground">{acctName(t.account_id)}</td>
-                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${t.type === "income" ? "text-[color:var(--success)]" : "text-foreground"}`}>
+                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${t.transfer_group_id ? "text-muted-foreground" : t.type === "income" ? "text-[color:var(--success)]" : "text-foreground"}`}>
+
                         {t.type === "income" ? "+" : "−"}{format(Number(t.amount))}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button variant="ghost" size="sm" onClick={() => setEditing(t)}>
+                        <Button variant="ghost" size="sm" onClick={() => setEditing(t)} disabled={!!t.transfer_group_id}>
                           <Pencil className="h-4 w-4 text-muted-foreground" />
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={() => remove(t.id)}>
+                        <Button variant="ghost" size="sm" onClick={() => remove(t)}>
                           <Trash2 className="h-4 w-4 text-muted-foreground" />
                         </Button>
+
                       </td>
                     </tr>
                   ))}
@@ -569,6 +612,98 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
 
         <DialogFooter>
           <Button type="submit" disabled={saving}>{isEdit ? "Save changes" : "Save transaction"}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+function TransferDialog({ accounts, userId, defaultFromAccountId, onSaved }: {
+  accounts: Account[]; userId?: string; defaultFromAccountId?: string; onSaved: () => void;
+}) {
+  const initialFrom = defaultFromAccountId ?? accounts[0]?.id ?? "";
+  const initialTo = accounts.find(a => a.id !== initialFrom)?.id ?? "";
+  const [fromId, setFromId] = useState<string>(initialFrom);
+  const [toId, setToId] = useState<string>(initialTo);
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userId) return;
+    if (!fromId || !toId) return toast.error("Pick both accounts.");
+    if (fromId === toId) return toast.error("From and To accounts must differ.");
+    const amt = Number(amount);
+    if (!(amt > 0)) return toast.error("Amount must be greater than 0.");
+
+    setSaving(true);
+    const groupId = (crypto as any).randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+    const fromAcct = accounts.find(a => a.id === fromId);
+    const toAcct = accounts.find(a => a.id === toId);
+    const desc = `Transfer: ${fromAcct?.name ?? "?"} → ${toAcct?.name ?? "?"}`;
+    const { error } = await supabase.from("transactions").insert([
+      {
+        user_id: userId, occurred_on: date, description: desc,
+        amount: amt, type: "expense", account_id: fromId, category_id: null,
+        notes: notes || null, transfer_group_id: groupId,
+      },
+      {
+        user_id: userId, occurred_on: date, description: desc,
+        amount: amt, type: "income", account_id: toId, category_id: null,
+        notes: notes || null, transfer_group_id: groupId,
+      },
+    ]);
+    setSaving(false);
+    if (error) return toast.error(error.message);
+    toast.success("Transfer recorded");
+    onSaved();
+  }
+
+  return (
+    <DialogContent>
+      <DialogHeader><DialogTitle className="font-serif">New transfer</DialogTitle></DialogHeader>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>From <span className="text-destructive">*</span></Label>
+            <Select value={fromId} onValueChange={setFromId}>
+              <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+              <SelectContent>
+                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>To <span className="text-destructive">*</span></Label>
+            <Select value={toId} onValueChange={setToId}>
+              <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+              <SelectContent>
+                {accounts.filter(a => a.id !== fromId).map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>Amount</Label>
+            <Input type="number" step="0.01" min="0" required value={amount} onChange={e => setAmount(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label>Date</Label>
+            <Input type="date" required value={date} onChange={e => setDate(e.target.value)} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label>Notes</Label>
+          <Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Transfers move money between your accounts. They update each account's balance but are excluded from income, expense and budget totals.
+        </p>
+        <DialogFooter>
+          <Button type="submit" disabled={saving}>Save transfer</Button>
         </DialogFooter>
       </form>
     </DialogContent>
