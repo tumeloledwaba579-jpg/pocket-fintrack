@@ -1,0 +1,563 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useUserCurrency } from "@/hooks/use-currency";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAuth } from "@/hooks/use-auth";
+import { toast } from "sonner";
+import { Upload, FileText, CheckCircle2, AlertCircle, FileBadge, Copy, Camera } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import type { Account, Category } from "@/lib/finance";
+import { formatDate } from "@/lib/finance";
+import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, type BankRow } from "@/lib/bank-pdf";
+import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
+import { extractTransactionsFromImage } from "@/lib/ocr.functions";
+
+export const Route = createFileRoute("/_authenticated/import")({
+  component: ImportPage,
+  head: () => ({ meta: [{ title: "Import — Smart Money" }] }),
+});
+
+type ColKey = "date" | "description" | "amount" | "type" | "category" | "notes" | "ignore";
+
+type ParsedRow = {
+  date: string;
+  description: string;
+  amount: number;
+  type: "income" | "expense";
+  category?: string;
+  categoryName?: string;
+  categoryAuto?: boolean;
+  notes?: string;
+  raw: string[];
+  error?: string;
+  duplicate?: "file" | "existing";
+};
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cell += ch;
+    } else {
+      if (ch === '"') inQuotes = true;
+      else if (ch === ",") { row.push(cell); cell = ""; }
+      else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+      else if (ch === "\r") { /* skip */ }
+      else cell += ch;
+    }
+  }
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim().length));
+}
+
+function guessMapping(headers: string[]): ColKey[] {
+  return headers.map(h => {
+    const k = h.toLowerCase().trim();
+    if (/date|posted|time/.test(k)) return "date";
+    if (/desc|name|payee|merchant|memo|narration|details/.test(k)) return "description";
+    if (/amount|value|sum|debit|credit/.test(k)) return "amount";
+    if (/type|kind/.test(k)) return "type";
+    if (/cat/.test(k)) return "category";
+    if (/note|comment/.test(k)) return "notes";
+    return "ignore";
+  });
+}
+
+function parseAmount(raw: string): number {
+  const s = raw.replace(/[^0-9.\-,]/g, "").replace(/,(?=\d{3}\b)/g, "").replace(/,/g, ".");
+  return parseFloat(s);
+}
+
+function normalizeDate(raw: string): string | null {
+  const t = raw.trim();
+  if (!t) return null;
+  // ISO YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  // D/M/Y or M/D/Y
+  const m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+  if (m) {
+    let [, a, b, y] = m;
+    if (y.length === 2) y = "20" + y;
+    // assume D/M/Y (most bank statements)
+    const day = a.padStart(2, "0"), mo = b.padStart(2, "0");
+    return `${y}-${mo}-${day}`;
+  }
+  const d = new Date(t);
+  if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  return null;
+}
+
+async function fetchRefs() {
+  const [a, c, t, r] = await Promise.all([
+    supabase.from("accounts").select("*"),
+    supabase.from("categories").select("*").order("name"),
+    supabase.from("transactions").select("occurred_on, description, amount, type"),
+    fetchCategoryRules(),
+  ]);
+  return {
+    accounts: (a.data ?? []) as Account[],
+    categories: (c.data ?? []) as Category[],
+    existing: (t.data ?? []) as { occurred_on: string; description: string; amount: number; type: string }[],
+    rules: r as CategoryRule[],
+  };
+}
+
+function dupKey(date: string, description: string, amount: number, type: string) {
+  return `${date}|${description.trim().toLowerCase()}|${Number(amount).toFixed(2)}|${type}`;
+}
+
+function ImportPage() {
+  const { format: fmt } = useUserCurrency();
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const ocrExtract = useServerFn(extractTransactionsFromImage);
+  const { data } = useQuery({ queryKey: ["import-refs"], queryFn: fetchRefs });
+  const [rows, setRows] = useState<string[][]>([]);
+  const [hasHeader, setHasHeader] = useState(true);
+  const [mapping, setMapping] = useState<ColKey[]>([]);
+  const [accountId, setAccountId] = useState("");
+  const [defaultType, setDefaultType] = useState<"auto" | "expense" | "income">("auto");
+  const [importing, setImporting] = useState(false);
+  const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const [autoCategorize, setAutoCategorize] = useState(true);
+  const [autoMapped, setAutoMapped] = useState(false);
+
+  function loadBankRows(bankRows: BankRow[]) {
+    const header = ["Date", "Description", "Amount"];
+    const body = bankRows.map(r => [
+      r.date,
+      r.description,
+      (r.type === "expense" ? -r.amount : r.amount).toFixed(2),
+    ]);
+    setRows([header, ...body]);
+    setHasHeader(true);
+    setMapping(["date", "description", "amount"]);
+    setDefaultType("auto");
+    setAutoMapped(true);
+  }
+
+  function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result ?? "");
+      // Auto-detect Capitec-style statement CSVs and parse them like the PDF
+      // (column mapping is fully automatic and the count matches the PDF).
+      if (looksLikeCapitecCsv(text)) {
+        const bankRows = parseCapitecCsvText(text);
+        if (bankRows.length === 0) return toast.error("No transactions found in this statement");
+        loadBankRows(bankRows);
+        toast.success(`Detected bank statement — ${bankRows.length} transactions`);
+        return;
+      }
+      const parsed = parseCsv(text);
+      if (parsed.length === 0) return toast.error("Empty file");
+      setRows(parsed);
+      const headers = parsed[0];
+      setMapping(guessMapping(headers));
+      setAutoMapped(false);
+      toast.success(`Loaded ${parsed.length} rows`);
+    };
+    reader.readAsText(file);
+  }
+
+  async function onPdfFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const t = toast.loading("Parsing bank statement…");
+    try {
+      const bankRows = await parseBankStatementPdf(file);
+      if (bankRows.length === 0) {
+        toast.error("No transactions found in this PDF", { id: t });
+        return;
+      }
+      loadBankRows(bankRows);
+      toast.success(`Found ${bankRows.length} transactions`, { id: t });
+    } catch (err) {
+      console.error(err);
+      toast.error("Could not read PDF. Try a CSV instead.", { id: t });
+    } finally {
+      e.target.value = "";
+    }
+  }
+
+  async function downscaleImage(file: File, maxDim = 2000, quality = 0.85): Promise<{ base64: string; mimeType: string }> {
+    // HEIC and other formats the browser can't decode → send original bytes.
+    const canDecode = /^image\/(png|jpe?g|webp|gif)$/i.test(file.type);
+    if (!canDecode) {
+      const base64 = await fileToBase64(file);
+      return { base64, mimeType: file.type || "image/jpeg" };
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result ?? ""));
+      fr.onerror = () => reject(fr.error);
+      fr.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("decode failed"));
+      i.src = dataUrl;
+    });
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const w = Math.round(img.width * scale);
+    const h = Math.round(img.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      return { base64, mimeType: file.type };
+    }
+    ctx.drawImage(img, 0, 0, w, h);
+    const out = canvas.toDataURL("image/jpeg", quality);
+    return { base64: out.slice(out.indexOf(",") + 1), mimeType: "image/jpeg" };
+  }
+
+  function fileToBase64(file: File) {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const r = String(reader.result ?? "");
+        const idx = r.indexOf(",");
+        resolve(idx >= 0 ? r.slice(idx + 1) : r);
+      };
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function onImageFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error("Image is too large (max 25MB).");
+      e.target.value = "";
+      return;
+    }
+    const t = toast.loading("Reading statement with AI…");
+    try {
+      const { base64, mimeType } = await downscaleImage(file);
+      const result = await ocrExtract({ data: { imageBase64: base64, mimeType } });
+      if (result.error) {
+        toast.error(result.error, { id: t });
+        return;
+      }
+      if (!result.rows || result.rows.length === 0) {
+        toast.error("No transactions found in this image.", { id: t });
+        return;
+      }
+      loadBankRows(result.rows as BankRow[]);
+      toast.success(`Found ${result.rows.length} transactions — please review before importing.`, { id: t });
+    } catch (err) {
+      console.error(err);
+      toast.error("Could not read the image. Try a clearer photo.", { id: t });
+    } finally {
+      e.target.value = "";
+    }
+  }
+
+
+  const dataRows = useMemo(() => (hasHeader ? rows.slice(1) : rows), [rows, hasHeader]);
+  const headers = useMemo(() => (hasHeader && rows[0]) ? rows[0] : (rows[0]?.map((_, i) => `Column ${i + 1}`) ?? []), [rows, hasHeader]);
+
+  const preview: ParsedRow[] = useMemo(() => {
+    const catByName = new Map((data?.categories ?? []).map(c => [c.name.toLowerCase(), c]));
+    const existingKeys = new Set((data?.existing ?? []).map(e => dupKey(e.occurred_on, e.description, Number(e.amount), e.type)));
+    const seen = new Set<string>();
+    return dataRows.map(r => {
+      const get = (k: ColKey) => {
+        const idx = mapping.indexOf(k);
+        return idx >= 0 ? r[idx] ?? "" : "";
+      };
+      const dateStr = normalizeDate(get("date"));
+      const description = (get("description") || "").trim();
+      const amtRaw = get("amount");
+      let amount = parseAmount(amtRaw);
+      let type: "income" | "expense" = defaultType === "auto"
+        ? (amount < 0 ? "expense" : "income")
+        : defaultType;
+      const typeCol = get("type").toLowerCase();
+      if (typeCol) {
+        if (/income|credit|deposit|in\b/.test(typeCol)) type = "income";
+        else if (/expense|debit|withdraw|out\b/.test(typeCol)) type = "expense";
+      }
+      amount = Math.abs(amount);
+      const categoryName = get("category").trim();
+      let cat = categoryName ? catByName.get(categoryName.toLowerCase()) : undefined;
+      let categoryAuto = false;
+      // Auto-assign a sensible default category by user rules (then built-in
+      // keywords) when none is provided.
+      if (!cat && autoCategorize && description && data) {
+        const match = matchCategoryId(description, type, data.rules, data.categories);
+        if (match) {
+          cat = data.categories.find(c => c.id === match.categoryId);
+          if (cat) categoryAuto = true;
+        }
+      }
+      let error: string | undefined;
+      if (!dateStr) error = "Invalid date";
+      else if (!description) error = "Missing description";
+      else if (!amount || isNaN(amount)) error = "Invalid amount";
+
+      let duplicate: "file" | "existing" | undefined;
+      if (!error && dateStr) {
+        const key = dupKey(dateStr, description, amount, type);
+        if (existingKeys.has(key)) duplicate = "existing";
+        else if (seen.has(key)) duplicate = "file";
+        seen.add(key);
+      }
+      return {
+        date: dateStr ?? "",
+        description,
+        amount,
+        type,
+        category: cat?.id,
+        categoryName: cat?.name,
+        categoryAuto,
+        notes: get("notes") || undefined,
+        raw: r,
+        error,
+        duplicate,
+      };
+    });
+  }, [dataRows, mapping, defaultType, data, autoCategorize]);
+
+  const dupCount = preview.filter(p => !p.error && p.duplicate).length;
+  const autoCatCount = preview.filter(p => !p.error && p.categoryAuto).length;
+  const validRows = preview.filter(p => !p.error && !(skipDuplicates && p.duplicate));
+
+  async function doImport() {
+    if (!user || validRows.length === 0) return;
+    setImporting(true);
+    const payload = validRows.map(p => ({
+      user_id: user.id,
+      occurred_on: p.date,
+      description: p.description,
+      amount: p.amount,
+      type: p.type,
+      account_id: accountId || null,
+      category_id: p.category ?? null,
+      notes: p.notes ?? null,
+    }));
+    // batch in chunks of 500
+    let inserted = 0;
+    for (let i = 0; i < payload.length; i += 500) {
+      const chunk = payload.slice(i, i + 500);
+      const { error } = await supabase.from("transactions").insert(chunk);
+      if (error) {
+        setImporting(false);
+        return toast.error(error.message);
+      }
+      inserted += chunk.length;
+    }
+    setImporting(false);
+    toast.success(`Imported ${inserted} transactions`);
+    setRows([]); setMapping([]);
+    qc.invalidateQueries();
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-serif text-2xl font-semibold sm:text-3xl">Import transactions</h1>
+        <p className="text-sm text-muted-foreground">Upload a CSV, PDF, or photo of a bank statement.</p>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle className="font-serif">1. Upload statement</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-dashed border-border bg-muted/40 px-4 py-3 text-sm hover:bg-muted">
+              <Upload className="h-4 w-4 shrink-0" />
+              <span className="truncate">Choose CSV file…</span>
+              <input type="file" accept=".csv,text/csv" className="hidden" onChange={onFile} />
+            </label>
+            <label className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-dashed border-border bg-muted/40 px-4 py-3 text-sm hover:bg-muted">
+              <FileBadge className="h-4 w-4 shrink-0" />
+              <span className="truncate">Choose PDF bank statement…</span>
+              <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={onPdfFile} />
+            </label>
+            <label className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-dashed border-border bg-muted/40 px-4 py-3 text-sm hover:bg-muted">
+              <Camera className="h-4 w-4 shrink-0" />
+              <span className="truncate">Photo or screenshot…</span>
+              <input type="file" accept="image/*" className="hidden" onChange={onImageFile} />
+            </label>
+          </div>
+          {rows.length > 0 && (
+            <span className="flex items-center gap-2 text-sm text-muted-foreground">
+              <FileText className="h-4 w-4" /> {rows.length} rows loaded
+            </span>
+          )}
+          <p className="text-xs text-muted-foreground">
+            CSV and PDF import is tuned for Capitec-style statements. Photos and screenshots are read with AI — please review every row before importing, and blur any card numbers first.
+          </p>
+
+          {rows.length > 0 && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={hasHeader} onChange={e => setHasHeader(e.target.checked)} />
+              First row is a header
+            </label>
+          )}
+        </CardContent>
+      </Card>
+
+      {rows.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="font-serif">2. Map columns</CardTitle>
+            {autoMapped && (
+              <p className="flex items-center gap-1.5 text-sm text-[color:var(--success)]">
+                <CheckCircle2 className="h-4 w-4" /> Bank statement detected — columns mapped automatically.
+              </p>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {headers.map((h, i) => (
+                <div key={i} className="space-y-1">
+                  <Label className="text-xs text-muted-foreground truncate">{h || `Column ${i + 1}`}</Label>
+                  <Select value={mapping[i] ?? "ignore"} onValueChange={v => {
+                    const next = [...mapping]; next[i] = v as ColKey; setMapping(next);
+                  }}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ignore">Ignore</SelectItem>
+                      <SelectItem value="date">Date</SelectItem>
+                      <SelectItem value="description">Description</SelectItem>
+                      <SelectItem value="amount">Amount</SelectItem>
+                      <SelectItem value="type">Type</SelectItem>
+                      <SelectItem value="category">Category</SelectItem>
+                      <SelectItem value="notes">Notes</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Default account</Label>
+                <Select value={accountId} onValueChange={setAccountId}>
+                  <SelectTrigger><SelectValue placeholder="Choose account…" /></SelectTrigger>
+                  <SelectContent>
+                    {(data?.accounts ?? []).map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Type detection</Label>
+                <Select value={defaultType} onValueChange={v => setDefaultType(v as any)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">Auto (negative = expense)</SelectItem>
+                    <SelectItem value="expense">All expenses</SelectItem>
+                    <SelectItem value="income">All income</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {rows.length > 0 && (
+        <Card>
+          <CardHeader className="space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <CardTitle className="font-serif">3. Preview & import</CardTitle>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                <span className="flex items-center gap-1 text-[color:var(--success)]"><CheckCircle2 className="h-4 w-4" />{validRows.length} valid</span>
+                {dupCount > 0 && (
+                  <span className="flex items-center gap-1 text-accent"><Copy className="h-4 w-4" />{dupCount} duplicate{dupCount > 1 ? "s" : ""}</span>
+                )}
+                {preview.filter(p => p.error).length > 0 && (
+                  <span className="flex items-center gap-1 text-destructive"><AlertCircle className="h-4 w-4" />{preview.filter(p => p.error).length} invalid</span>
+                )}
+                <Button onClick={doImport} disabled={importing || validRows.length === 0} className="ml-auto sm:ml-0">
+                  {importing ? "Importing…" : `Import ${validRows.length}`}
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-normal text-muted-foreground">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={autoCategorize} onChange={e => setAutoCategorize(e.target.checked)} />
+                Auto-categorize by description
+                {autoCategorize && autoCatCount > 0 && (
+                  <span className="text-[color:var(--success)]">({autoCatCount} matched)</span>
+                )}
+              </label>
+              {dupCount > 0 && (
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={skipDuplicates} onChange={e => setSkipDuplicates(e.target.checked)} />
+                  Skip duplicates ({dupCount})
+                </label>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="max-h-96 overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 border-b border-border bg-muted/60 text-left text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Description</th>
+                    <th className="px-3 py-2">Category</th>
+                    <th className="px-3 py-2">Type</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.slice(0, 200).map((p, i) => (
+                    <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""}`}>
+                      <td className="px-3 py-2 text-muted-foreground">{p.date ? formatDate(p.date) : "—"}</td>
+                      <td className="px-3 py-2">{p.description || "—"}</td>
+                      <td className="px-3 py-2 text-xs">
+                        {p.categoryName ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            {p.categoryName}
+                            {p.categoryAuto && (
+                              <span className="rounded-sm bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Auto</span>
+                            )}
+                          </span>
+                        ) : <span className="text-muted-foreground">—</span>}
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground capitalize">{p.type}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{isNaN(p.amount) ? "—" : fmt(p.amount)}</td>
+                      <td className="px-3 py-2 text-xs">
+                        {p.error
+                          ? <span className="text-destructive">{p.error}</span>
+                          : p.duplicate
+                            ? <span className="text-accent">Duplicate ({p.duplicate === "existing" ? "already imported" : "in file"})</span>
+                            : <span className="text-[color:var(--success)]">Ready</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {preview.length > 200 && (
+                <div className="border-t border-border p-3 text-center text-xs text-muted-foreground">
+                  Showing first 200 of {preview.length} rows.
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

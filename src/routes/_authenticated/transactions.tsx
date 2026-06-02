@@ -1,0 +1,489 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { formatDate, type Account, type Category, type Tx } from "@/lib/finance";
+import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "@/hooks/use-auth";
+import { useUserCurrency } from "@/hooks/use-currency";
+import { Badge } from "@/components/ui/badge";
+import { advance, postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
+import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
+
+export const Route = createFileRoute("/_authenticated/transactions")({
+  component: TransactionsPage,
+  head: () => ({ meta: [{ title: "Transactions — Smart Money" }] }),
+});
+
+type Recurring = {
+  id: string;
+  account_id: string | null;
+  category_id: string | null;
+  amount: number;
+  type: "income" | "expense";
+  description: string;
+  notes: string | null;
+  frequency: Frequency;
+  next_occurrence: string;
+  active: boolean;
+};
+
+
+
+async function fetchData() {
+  const [t, a, c, r, rules] = await Promise.all([
+    supabase.from("transactions").select("*").order("occurred_on", { ascending: false }),
+    supabase.from("accounts").select("*"),
+    supabase.from("categories").select("*").order("name"),
+    supabase.from("recurring_transactions").select("*").order("next_occurrence"),
+    fetchCategoryRules(),
+  ]);
+  if (t.error) throw t.error;
+  return {
+    transactions: (t.data ?? []) as Tx[],
+    accounts: (a.data ?? []) as Account[],
+    categories: (c.data ?? []) as Category[],
+    recurring: (r.data ?? []) as Recurring[],
+    rules: rules as CategoryRule[],
+  };
+}
+
+function csvEscape(v: unknown) {
+  const s = v == null ? "" : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function TransactionsPage() {
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const { format } = useUserCurrency();
+  const { data, isLoading } = useQuery({ queryKey: ["transactions-page"], queryFn: fetchData });
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Tx | null>(null);
+  const [filterType, setFilterType] = useState<"all" | "income" | "expense">("all");
+  const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    return data.transactions.filter(t => {
+      if (filterType !== "all" && t.type !== filterType) return false;
+      if (search && !t.description.toLowerCase().includes(search.toLowerCase())) return false;
+      if (fromDate && t.occurred_on < fromDate) return false;
+      if (toDate && t.occurred_on > toDate) return false;
+      return true;
+    });
+  }, [data, filterType, search, fromDate, toDate]);
+
+  async function remove(id: string) {
+    const { error } = await supabase.from("transactions").delete().eq("id", id);
+    if (error) return toast.error(error.message);
+    toast.success("Deleted");
+    qc.invalidateQueries({ queryKey: ["transactions-page"] });
+    qc.invalidateQueries({ queryKey: ["dashboard"] });
+  }
+
+  async function runDueRecurring() {
+    if (!user || !data) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const due = data.recurring.filter(r => r.active && r.next_occurrence <= today);
+    if (due.length === 0) return toast.info("Nothing due");
+    try {
+      const created = await postDueRecurringTransactions(user.id);
+      toast.success(`Posted ${created} transaction${created === 1 ? "" : "s"}`);
+      qc.invalidateQueries({ queryKey: ["transactions-page"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["budget-goal-alerts"] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to post recurring");
+    }
+  }
+
+  async function toggleRecurring(r: Recurring) {
+    await supabase.from("recurring_transactions").update({ active: !r.active }).eq("id", r.id);
+    qc.invalidateQueries({ queryKey: ["transactions-page"] });
+  }
+
+  async function deleteRecurring(id: string) {
+    if (!confirm("Delete this recurring schedule?")) return;
+    await supabase.from("recurring_transactions").delete().eq("id", id);
+    qc.invalidateQueries({ queryKey: ["transactions-page"] });
+  }
+
+  function exportCsv() {
+    if (!data) return;
+    const header = ["Date", "Description", "Type", "Amount", "Category", "Account", "Notes"];
+    const rows = filtered.map(t => [
+      t.occurred_on, t.description, t.type, t.amount,
+      data.categories.find(c => c.id === t.category_id)?.name ?? "",
+      data.accounts.find(a => a.id === t.account_id)?.name ?? "",
+      t.notes ?? "",
+    ]);
+    const csv = [header, ...rows].map(r => r.map(csvEscape).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
+
+  const catName = (id: string | null) => data.categories.find(c => c.id === id)?.name ?? "—";
+  const acctName = (id: string | null) => data.accounts.find(a => a.id === id)?.name ?? "—";
+  const today = new Date().toISOString().slice(0, 10);
+  const dueCount = data.recurring.filter(r => r.active && r.next_occurrence <= today).length;
+
+  const closeAll = () => {
+    setOpen(false);
+    setEditing(null);
+    qc.invalidateQueries({ queryKey: ["transactions-page"] });
+    qc.invalidateQueries({ queryKey: ["dashboard"] });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-3xl font-semibold">Transactions</h1>
+          <p className="text-sm text-muted-foreground">{filtered.length} of {data.transactions.length}</p>
+        </div>
+        <div className="flex gap-2">
+          {dueCount > 0 && (
+            <Button variant="outline" onClick={runDueRecurring}>
+              <RefreshCw className="mr-2 h-4 w-4" /> Post {dueCount} due
+            </Button>
+          )}
+          <Button variant="outline" onClick={exportCsv} disabled={filtered.length === 0}>
+            <Download className="mr-2 h-4 w-4" /> Export CSV
+          </Button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button><Plus className="mr-2 h-4 w-4" /> New transaction</Button>
+            </DialogTrigger>
+            <TransactionDialog
+              accounts={data.accounts}
+              categories={data.categories}
+              rules={data.rules}
+              userId={user?.id}
+              onSaved={closeAll}
+            />
+          </Dialog>
+        </div>
+      </div>
+
+      <Card>
+        <CardContent className="flex flex-wrap gap-3 p-4">
+          <Input placeholder="Search descriptions…" value={search} onChange={e => setSearch(e.target.value)} className="max-w-xs" />
+          <Select value={filterType} onValueChange={v => setFilterType(v as any)}>
+            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All types</SelectItem>
+              <SelectItem value="income">Income</SelectItem>
+              <SelectItem value="expense">Expense</SelectItem>
+            </SelectContent>
+          </Select>
+          <div className="flex items-center gap-2">
+            <Label className="text-xs text-muted-foreground">From</Label>
+            <Input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="w-40" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Label className="text-xs text-muted-foreground">To</Label>
+            <Input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="w-40" />
+          </div>
+          {(fromDate || toDate || search || filterType !== "all") && (
+            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSearch(""); setFilterType("all"); }}>
+              Clear
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle className="font-serif">All transactions</CardTitle></CardHeader>
+        <CardContent className="p-0">
+          {filtered.length === 0 ? (
+            <p className="py-12 text-center text-sm text-muted-foreground">No transactions match your filters.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Description</th>
+                    <th className="px-4 py-3">Category</th>
+                    <th className="px-4 py-3">Account</th>
+                    <th className="px-4 py-3 text-right">Amount</th>
+                    <th className="px-4 py-3"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map(t => (
+                    <tr key={t.id} className="border-b border-border last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-3 text-muted-foreground">{formatDate(t.occurred_on)}</td>
+                      <td className="px-4 py-3 font-medium">{t.description}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{catName(t.category_id)}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{acctName(t.account_id)}</td>
+                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${t.type === "income" ? "text-[color:var(--success)]" : "text-foreground"}`}>
+                        {t.type === "income" ? "+" : "−"}{format(Number(t.amount))}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button variant="ghost" size="sm" onClick={() => setEditing(t)}>
+                          <Pencil className="h-4 w-4 text-muted-foreground" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => remove(t.id)}>
+                          <Trash2 className="h-4 w-4 text-muted-foreground" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {data.recurring.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="font-serif flex items-center gap-2">
+              <Repeat className="h-4 w-4" /> Recurring schedules
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 p-2">
+            {data.recurring.map(r => {
+              const isDue = r.active && r.next_occurrence <= today;
+              return (
+                <div key={r.id} className="flex items-center justify-between rounded-md px-3 py-3 hover:bg-muted/40">
+                  <div>
+                    <div className="font-medium">{r.description}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {r.frequency} • next {formatDate(r.next_occurrence)}
+                      {r.account_id && ` • ${acctName(r.account_id)}`}
+                      {r.category_id && ` • ${catName(r.category_id)}`}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {isDue && <Badge variant="destructive">Due</Badge>}
+                    <span className={`font-mono text-sm ${r.type === "income" ? "text-primary" : ""}`}>
+                      {r.type === "income" ? "+" : "−"}{format(Number(r.amount))}
+                    </span>
+                    <Switch checked={r.active} onCheckedChange={() => toggleRecurring(r)} />
+                    <Button variant="ghost" size="sm" onClick={() => deleteRecurring(r.id)}>
+                      <Trash2 className="h-4 w-4 text-muted-foreground" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={!!editing} onOpenChange={o => !o && setEditing(null)}>
+        {editing && (
+          <TransactionDialog
+            accounts={data.accounts}
+            categories={data.categories}
+            rules={data.rules}
+            userId={user?.id}
+            existing={editing}
+            onSaved={closeAll}
+          />
+        )}
+      </Dialog>
+    </div>
+  );
+}
+
+function TransactionDialog({ accounts, categories, rules, userId, existing, onSaved }: {
+  accounts: Account[]; categories: Category[]; rules: CategoryRule[]; userId?: string; existing?: Tx; onSaved: () => void;
+}) {
+  const [type, setType] = useState<"expense" | "income">(existing?.type ?? "expense");
+  const [amount, setAmount] = useState(existing ? String(existing.amount) : "");
+  const [description, setDescription] = useState(existing?.description ?? "");
+  const [date, setDate] = useState(existing?.occurred_on ?? new Date().toISOString().slice(0, 10));
+  const [accountId, setAccountId] = useState<string>(existing?.account_id ?? accounts[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState<string>(existing?.category_id ?? "");
+  const [categoryAuto, setCategoryAuto] = useState(false);
+  const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [saving, setSaving] = useState(false);
+
+  // Recurring options (only when creating new)
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [frequency, setFrequency] = useState<Frequency>("monthly");
+
+  const filteredCats = categories.filter(c => c.kind === type);
+  const isEdit = !!existing;
+
+  // Smart category suggestion: when creating a new transaction, auto-fill the
+  // category as the user types (only if the user hasn't manually picked one).
+  function suggestCategory(desc: string, t: "income" | "expense") {
+    if (isEdit) return;
+    if (categoryId && !categoryAuto) return;
+    const match = matchCategoryId(desc, t, rules, categories);
+    if (match) {
+      setCategoryId(match.categoryId);
+      setCategoryAuto(true);
+    } else if (categoryAuto) {
+      setCategoryId("");
+      setCategoryAuto(false);
+    }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userId) return;
+    setSaving(true);
+    const payload = {
+      amount: Number(amount),
+      type,
+      description,
+      occurred_on: date,
+      account_id: accountId || null,
+      category_id: categoryId || null,
+      notes: notes || null,
+    };
+    const { error } = isEdit
+      ? await supabase.from("transactions").update(payload).eq("id", existing!.id)
+      : await supabase.from("transactions").insert({ ...payload, user_id: userId });
+    if (error) { setSaving(false); return toast.error(error.message); }
+
+    if (!isEdit && isRecurring) {
+      const nextDate = advance(date, frequency);
+      const { error: rErr } = await supabase.from("recurring_transactions").insert({
+        user_id: userId,
+        account_id: accountId || null,
+        category_id: categoryId || null,
+        amount: Number(amount),
+        type,
+        description,
+        notes: notes || null,
+        frequency,
+        next_occurrence: nextDate,
+        active: true,
+      });
+      if (rErr) { setSaving(false); return toast.error(`Saved, but recurring failed: ${rErr.message}`); }
+    }
+
+    setSaving(false);
+    toast.success(isEdit ? "Transaction updated" : isRecurring ? "Transaction added & scheduled" : "Transaction added");
+    onSaved();
+  }
+
+  return (
+    <DialogContent>
+      <DialogHeader><DialogTitle className="font-serif">{isEdit ? "Edit transaction" : "New transaction"}</DialogTitle></DialogHeader>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>Type</Label>
+            <Select value={type} onValueChange={v => {
+              const nt = v as "income" | "expense";
+              setType(nt);
+              if (categoryAuto || !categoryId) { setCategoryId(""); setCategoryAuto(false); suggestCategory(description, nt); }
+            }}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="expense">Expense</SelectItem>
+                <SelectItem value="income">Income</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Amount</Label>
+            <Input type="number" step="0.01" min="0" required value={amount} onChange={e => setAmount(e.target.value)} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label>Description</Label>
+          <Input
+            required
+            value={description}
+            onChange={e => { setDescription(e.target.value); suggestCategory(e.target.value, type); }}
+            placeholder="Coffee, salary, rent…"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>Date</Label>
+            <Input type="date" required value={date} onChange={e => setDate(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label>Account</Label>
+            <Select value={accountId} onValueChange={setAccountId}>
+              <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+              <SelectContent>
+                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label>Category</Label>
+            {categoryAuto && categoryId && (
+              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                Auto from rule
+              </span>
+            )}
+          </div>
+          <Select value={categoryId} onValueChange={v => { setCategoryId(v); setCategoryAuto(false); }}>
+            <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+            <SelectContent>
+              {filteredCats.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label>Notes</Label>
+          <Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} />
+        </div>
+
+        {!isEdit && (
+          <div className="rounded-md border border-border bg-muted/30 p-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Repeat className="h-4 w-4 text-muted-foreground" />
+                <Label htmlFor="recurring" className="cursor-pointer">Make this recurring</Label>
+              </div>
+              <Switch id="recurring" checked={isRecurring} onCheckedChange={setIsRecurring} />
+            </div>
+            {isRecurring && (
+              <div className="mt-3 space-y-2">
+                <Label className="text-xs">Repeat every</Label>
+                <Select value={frequency} onValueChange={v => setFrequency(v as Frequency)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="daily">Day</SelectItem>
+                    <SelectItem value="weekly">Week</SelectItem>
+                    <SelectItem value="monthly">Month</SelectItem>
+                    <SelectItem value="yearly">Year</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">A schedule will be created. Use “Post due” on this page to generate future entries.</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button type="submit" disabled={saving}>{isEdit ? "Save changes" : "Save transaction"}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
