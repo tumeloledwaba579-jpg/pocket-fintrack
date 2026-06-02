@@ -309,6 +309,7 @@ export type Database = {
           id: string
           notes: string | null
           occurred_on: string
+          transfer_group_id: string | null
           type: Database["public"]["Enums"]["category_kind"]
           user_id: string
         }
@@ -321,6 +322,7 @@ export type Database = {
           id?: string
           notes?: string | null
           occurred_on?: string
+          transfer_group_id?: string | null
           type?: Database["public"]["Enums"]["category_kind"]
           user_id: string
         }
@@ -333,6 +335,7 @@ export type Database = {
           id?: string
           notes?: string | null
           occurred_on?: string
+          transfer_group_id?: string | null
           type?: Database["public"]["Enums"]["category_kind"]
           user_id?: string
         }
