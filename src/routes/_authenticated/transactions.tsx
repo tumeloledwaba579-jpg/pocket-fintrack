@@ -617,3 +617,95 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
     </DialogContent>
   );
 }
+
+function TransferDialog({ accounts, userId, defaultFromAccountId, onSaved }: {
+  accounts: Account[]; userId?: string; defaultFromAccountId?: string; onSaved: () => void;
+}) {
+  const initialFrom = defaultFromAccountId ?? accounts[0]?.id ?? "";
+  const initialTo = accounts.find(a => a.id !== initialFrom)?.id ?? "";
+  const [fromId, setFromId] = useState<string>(initialFrom);
+  const [toId, setToId] = useState<string>(initialTo);
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userId) return;
+    if (!fromId || !toId) return toast.error("Pick both accounts.");
+    if (fromId === toId) return toast.error("From and To accounts must differ.");
+    const amt = Number(amount);
+    if (!(amt > 0)) return toast.error("Amount must be greater than 0.");
+
+    setSaving(true);
+    const groupId = (crypto as any).randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+    const fromAcct = accounts.find(a => a.id === fromId);
+    const toAcct = accounts.find(a => a.id === toId);
+    const desc = `Transfer: ${fromAcct?.name ?? "?"} → ${toAcct?.name ?? "?"}`;
+    const { error } = await supabase.from("transactions").insert([
+      {
+        user_id: userId, occurred_on: date, description: desc,
+        amount: amt, type: "expense", account_id: fromId, category_id: null,
+        notes: notes || null, transfer_group_id: groupId,
+      },
+      {
+        user_id: userId, occurred_on: date, description: desc,
+        amount: amt, type: "income", account_id: toId, category_id: null,
+        notes: notes || null, transfer_group_id: groupId,
+      },
+    ]);
+    setSaving(false);
+    if (error) return toast.error(error.message);
+    toast.success("Transfer recorded");
+    onSaved();
+  }
+
+  return (
+    <DialogContent>
+      <DialogHeader><DialogTitle className="font-serif">New transfer</DialogTitle></DialogHeader>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>From <span className="text-destructive">*</span></Label>
+            <Select value={fromId} onValueChange={setFromId}>
+              <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+              <SelectContent>
+                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>To <span className="text-destructive">*</span></Label>
+            <Select value={toId} onValueChange={setToId}>
+              <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+              <SelectContent>
+                {accounts.filter(a => a.id !== fromId).map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>Amount</Label>
+            <Input type="number" step="0.01" min="0" required value={amount} onChange={e => setAmount(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label>Date</Label>
+            <Input type="date" required value={date} onChange={e => setDate(e.target.value)} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label>Notes</Label>
+          <Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Transfers move money between your accounts. They update each account's balance but are excluded from income, expense and budget totals.
+        </p>
+        <DialogFooter>
+          <Button type="submit" disabled={saving}>Save transfer</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
