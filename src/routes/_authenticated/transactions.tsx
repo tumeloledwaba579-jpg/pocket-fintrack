@@ -452,7 +452,7 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
       const nextDate = advance(date, frequency);
       const { error: rErr } = await supabase.from("recurring_transactions").insert({
         user_id: userId,
-        account_id: accountId || null,
+        account_id: accountId,
         category_id: categoryId || null,
         amount: Number(amount),
         type,
