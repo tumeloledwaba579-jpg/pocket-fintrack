@@ -82,7 +82,8 @@ function TransactionsPage() {
   const [toDate, setToDate] = useState("");
   const accountFilter = search.account ?? "all";
   const setAccountFilter = (val: string) =>
-    navigate({ search: (prev) => ({ ...prev, account: val === "all" ? undefined : val }), replace: true });
+    navigate({ search: (prev: SearchParams) => ({ ...prev, account: val === "all" ? undefined : val }), replace: true });
+
 
   const filtered = useMemo(() => {
     if (!data) return [];
