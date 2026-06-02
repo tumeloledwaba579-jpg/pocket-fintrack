@@ -51,7 +51,7 @@ function AnalyticsPage() {
     if (days) cutoff.setDate(cutoff.getDate() - days);
     else cutoff.setFullYear(1970);
 
-    const filtered = data.transactions.filter(t => new Date(t.occurred_on) >= cutoff);
+    const filtered = data.transactions.filter(t => !t.transfer_group_id && new Date(t.occurred_on) >= cutoff);
 
     let income = 0, expense = 0;
     const dayMap = new Map<string, { income: number; expense: number }>();
