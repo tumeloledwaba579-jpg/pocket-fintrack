@@ -428,13 +428,17 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!userId) return;
+    if (!accountId) {
+      toast.error("Please choose an account for this transaction.");
+      return;
+    }
     setSaving(true);
     const payload = {
       amount: Number(amount),
       type,
       description,
       occurred_on: date,
-      account_id: accountId || null,
+      account_id: accountId,
       category_id: categoryId || null,
       notes: notes || null,
     };
@@ -442,6 +446,7 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
       ? await supabase.from("transactions").update(payload).eq("id", existing!.id)
       : await supabase.from("transactions").insert({ ...payload, user_id: userId });
     if (error) { setSaving(false); return toast.error(error.message); }
+
 
     if (!isEdit && isRecurring) {
       const nextDate = advance(date, frequency);
