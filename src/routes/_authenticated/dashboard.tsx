@@ -99,6 +99,7 @@ function Dashboard() {
       const next = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
       let inc = 0, exp = 0;
       for (const t of data.transactions) {
+        if (t.transfer_group_id) continue;
         const td = new Date(t.occurred_on);
         if (td >= d && td < next) {
           if (t.type === "income") inc += Number(t.amount); else exp += Number(t.amount);
