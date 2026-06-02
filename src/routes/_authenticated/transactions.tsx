@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { formatDate, type Account, type Category, type Tx } from "@/lib/finance";
-import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw } from "lucide-react";
+import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserCurrency } from "@/hooks/use-currency";
@@ -19,9 +19,14 @@ import { Badge } from "@/components/ui/badge";
 import { advance, postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 
+type SearchParams = { account?: string };
+
 export const Route = createFileRoute("/_authenticated/transactions")({
   component: TransactionsPage,
   head: () => ({ meta: [{ title: "Transactions — Smart Money" }] }),
+  validateSearch: (search: Record<string, unknown>): SearchParams => ({
+    account: typeof search.account === "string" ? search.account : undefined,
+  }),
 });
 
 type Recurring = {
