@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Trash2, Share2 } from "lucide-react";
+import { Plus, Trash2, Share2, ArrowRight } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency, type Account, type Tx } from "@/lib/finance";
@@ -124,6 +125,13 @@ function AccountsPage() {
             <CardContent>
               <div className="font-serif text-3xl font-semibold tabular-nums">{formatCurrency(currentBalance(acc), acc.currency)}</div>
               <p className="mt-1 text-xs text-muted-foreground">Started at {formatCurrency(Number(acc.starting_balance), acc.currency)}</p>
+              <Link
+                to="/transactions"
+                search={{ account: acc.id }}
+                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                View transactions <ArrowRight className="h-3 w-3" />
+              </Link>
             </CardContent>
           </Card>
         ))}
