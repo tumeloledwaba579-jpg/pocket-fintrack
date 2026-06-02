@@ -90,7 +90,11 @@ function TransactionsPage() {
   const filtered = useMemo(() => {
     if (!data) return [];
     return data.transactions.filter(t => {
-      if (filterType !== "all" && t.type !== filterType) return false;
+      if (filterType === "transfer" && !t.transfer_group_id) return false;
+      if (filterType !== "all" && filterType !== "transfer") {
+        if (t.transfer_group_id) return false;
+        if (t.type !== filterType) return false;
+      }
       if (accountFilter !== "all" && t.account_id !== accountFilter) return false;
       if (searchText && !t.description.toLowerCase().includes(searchText.toLowerCase())) return false;
       if (fromDate && t.occurred_on < fromDate) return false;
@@ -98,6 +102,7 @@ function TransactionsPage() {
       return true;
     });
   }, [data, filterType, accountFilter, searchText, fromDate, toDate]);
+
 
 
   async function remove(id: string) {
