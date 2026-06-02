@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { formatDate, type Account, type Category, type Tx } from "@/lib/finance";
-import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet } from "lucide-react";
+import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet, ArrowRightLeft } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserCurrency } from "@/hooks/use-currency";
