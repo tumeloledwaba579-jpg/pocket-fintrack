@@ -211,24 +211,40 @@ function TransactionsPage() {
             <Download className="mr-2 h-4 w-4" /> Export CSV
           </Button>
           {hasAccounts ? (
-            <Dialog open={open} onOpenChange={setOpen}>
-              <DialogTrigger asChild>
-                <Button><Plus className="mr-2 h-4 w-4" /> New transaction</Button>
-              </DialogTrigger>
-              <TransactionDialog
-                accounts={data.accounts}
-                categories={data.categories}
-                rules={data.rules}
-                userId={user?.id}
-                defaultAccountId={accountFilter !== "all" ? accountFilter : undefined}
-                onSaved={closeAll}
-              />
-            </Dialog>
+            <>
+              <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline" disabled={data.accounts.length < 2}>
+                    <ArrowRightLeft className="mr-2 h-4 w-4" /> Transfer
+                  </Button>
+                </DialogTrigger>
+                <TransferDialog
+                  accounts={data.accounts}
+                  userId={user?.id}
+                  defaultFromAccountId={accountFilter !== "all" ? accountFilter : undefined}
+                  onSaved={() => { setTransferOpen(false); closeAll(); }}
+                />
+              </Dialog>
+              <Dialog open={open} onOpenChange={setOpen}>
+                <DialogTrigger asChild>
+                  <Button><Plus className="mr-2 h-4 w-4" /> New transaction</Button>
+                </DialogTrigger>
+                <TransactionDialog
+                  accounts={data.accounts}
+                  categories={data.categories}
+                  rules={data.rules}
+                  userId={user?.id}
+                  defaultAccountId={accountFilter !== "all" ? accountFilter : undefined}
+                  onSaved={closeAll}
+                />
+              </Dialog>
+            </>
           ) : (
             <Button asChild>
               <Link to="/accounts"><Plus className="mr-2 h-4 w-4" /> Add an account first</Link>
             </Button>
           )}
+
         </div>
       </div>
 
