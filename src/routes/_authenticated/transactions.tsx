@@ -72,23 +72,30 @@ function TransactionsPage() {
   const { user } = useAuth();
   const { format } = useUserCurrency();
   const { data, isLoading } = useQuery({ queryKey: ["transactions-page"], queryFn: fetchData });
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Tx | null>(null);
   const [filterType, setFilterType] = useState<"all" | "income" | "expense">("all");
-  const [search, setSearch] = useState("");
+  const [searchText, setSearchText] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const accountFilter = search.account ?? "all";
+  const setAccountFilter = (val: string) =>
+    navigate({ search: (prev) => ({ ...prev, account: val === "all" ? undefined : val }), replace: true });
 
   const filtered = useMemo(() => {
     if (!data) return [];
     return data.transactions.filter(t => {
       if (filterType !== "all" && t.type !== filterType) return false;
-      if (search && !t.description.toLowerCase().includes(search.toLowerCase())) return false;
+      if (accountFilter !== "all" && t.account_id !== accountFilter) return false;
+      if (searchText && !t.description.toLowerCase().includes(searchText.toLowerCase())) return false;
       if (fromDate && t.occurred_on < fromDate) return false;
       if (toDate && t.occurred_on > toDate) return false;
       return true;
     });
-  }, [data, filterType, search, fromDate, toDate]);
+  }, [data, filterType, accountFilter, searchText, fromDate, toDate]);
+
 
   async function remove(id: string) {
     const { error } = await supabase.from("transactions").delete().eq("id", id);
