@@ -158,6 +158,20 @@ function TransactionsPage() {
   const acctName = (id: string | null) => data.accounts.find(a => a.id === id)?.name ?? "—";
   const today = new Date().toISOString().slice(0, 10);
   const dueCount = data.recurring.filter(r => r.active && r.next_occurrence <= today).length;
+  const hasAccounts = data.accounts.length > 0;
+
+  // Per-account summary (balance = starting + income - expense across ALL transactions)
+  const accountSummaries = data.accounts.map(acc => {
+    let bal = Number(acc.starting_balance);
+    let count = 0;
+    for (const t of data.transactions) {
+      if (t.account_id !== acc.id) continue;
+      count += 1;
+      bal += t.type === "income" ? Number(t.amount) : -Number(t.amount);
+    }
+    return { acc, bal, count };
+  });
+  const totalBal = accountSummaries.reduce((s, x) => s + x.bal, 0);
 
   const closeAll = () => {
     setOpen(false);
@@ -182,20 +196,66 @@ function TransactionsPage() {
           <Button variant="outline" onClick={exportCsv} disabled={filtered.length === 0}>
             <Download className="mr-2 h-4 w-4" /> Export CSV
           </Button>
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button><Plus className="mr-2 h-4 w-4" /> New transaction</Button>
-            </DialogTrigger>
-            <TransactionDialog
-              accounts={data.accounts}
-              categories={data.categories}
-              rules={data.rules}
-              userId={user?.id}
-              onSaved={closeAll}
-            />
-          </Dialog>
+          {hasAccounts ? (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button><Plus className="mr-2 h-4 w-4" /> New transaction</Button>
+              </DialogTrigger>
+              <TransactionDialog
+                accounts={data.accounts}
+                categories={data.categories}
+                rules={data.rules}
+                userId={user?.id}
+                defaultAccountId={accountFilter !== "all" ? accountFilter : undefined}
+                onSaved={closeAll}
+              />
+            </Dialog>
+          ) : (
+            <Button asChild>
+              <Link to="/accounts"><Plus className="mr-2 h-4 w-4" /> Add an account first</Link>
+            </Button>
+          )}
         </div>
       </div>
+
+      {!hasAccounts && (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 p-8 text-center">
+            <Wallet className="h-8 w-8 text-muted-foreground" />
+            <div>
+              <p className="font-medium">No accounts yet</p>
+              <p className="text-sm text-muted-foreground">Transactions live inside accounts. Create one to get started.</p>
+            </div>
+            <Button asChild><Link to="/accounts">Go to accounts</Link></Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {hasAccounts && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setAccountFilter("all")}
+            className={`rounded-md border px-3 py-2 text-left text-sm transition ${accountFilter === "all" ? "border-primary bg-primary/10" : "border-border hover:bg-muted/50"}`}
+          >
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">All accounts</div>
+            <div className="font-serif text-base font-semibold tabular-nums">{format(totalBal)}</div>
+            <div className="text-[10px] text-muted-foreground">{data.transactions.length} transactions</div>
+          </button>
+          {accountSummaries.map(({ acc, bal, count }) => (
+            <button
+              key={acc.id}
+              type="button"
+              onClick={() => setAccountFilter(acc.id)}
+              className={`rounded-md border px-3 py-2 text-left text-sm transition ${accountFilter === acc.id ? "border-primary bg-primary/10" : "border-border hover:bg-muted/50"}`}
+            >
+              <div className="text-xs uppercase tracking-wide text-muted-foreground">{acc.name}</div>
+              <div className="font-serif text-base font-semibold tabular-nums">{format(bal)}</div>
+              <div className="text-[10px] text-muted-foreground">{count} transactions</div>
+            </button>
+          ))}
+        </div>
+      )}
 
       <Card>
         <CardContent className="flex flex-wrap gap-3 p-4">
@@ -208,6 +268,13 @@ function TransactionsPage() {
               <SelectItem value="expense">Expense</SelectItem>
             </SelectContent>
           </Select>
+          <Select value={accountFilter} onValueChange={setAccountFilter}>
+            <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All accounts</SelectItem>
+              {data.accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <div className="flex items-center gap-2">
             <Label className="text-xs text-muted-foreground">From</Label>
             <Input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="w-40" />
@@ -216,8 +283,9 @@ function TransactionsPage() {
             <Label className="text-xs text-muted-foreground">To</Label>
             <Input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="w-40" />
           </div>
-          {(fromDate || toDate || searchText || filterType !== "all") && (
-            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSearchText(""); setFilterType("all"); }}>
+          {(fromDate || toDate || searchText || filterType !== "all" || accountFilter !== "all") && (
+            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSearchText(""); setFilterType("all"); setAccountFilter("all"); }}>
+
               Clear
             </Button>
           )}
