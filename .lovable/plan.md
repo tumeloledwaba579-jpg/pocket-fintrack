@@ -1,81 +1,36 @@
 ## Goal
 
-Add a SARS-focused "Tax" section that helps young South Africans (a) calculate their income tax, (b) learn the legal ways to reduce it, and (c) see personalized opportunities based on their own transactions and holdings already in the app.
+Enforce that every transaction belongs to an account, give each account its own transaction view, and keep a combined "all accounts" overview.
 
-## Where it lives
+## Changes
 
-New route: `src/routes/_authenticated/tax.tsx` → `/tax`
-Add a "Tax" nav item in `src/routes/_authenticated.tsx` (using a `Receipt` or `Calculator` icon from lucide).
+### 1. Require an account on transactions
+- In `TransactionDialog` (`src/routes/_authenticated/transactions.tsx`), make the Account select **required** (no "None" option, validated before submit). If the user has zero accounts, replace the form with an empty state: "Add an account first" + button linking to `/accounts`.
+- Disable the "New transaction" button on the Transactions page when `data.accounts.length === 0`, with a tooltip/inline hint and a link to `/accounts`.
+- Same treatment for the recurring schedule path (it shares the dialog).
+- Apply the same guard on the Dashboard's "Quick add" (if present) and on `/import` (block CSV import until at least one account exists, and require choosing the target account — already the case, just verify).
 
-## Page structure (single page, sectioned)
+### 2. Per-account transactions view
+- Add an **Account filter** dropdown to the existing filter bar on `/transactions` (All accounts / each account). Wire it into the existing `filtered` memo.
+- On the Accounts page, make each account card clickable → navigates to `/transactions?account=<id>`. The transactions page reads the `account` search param and preselects the filter.
 
-```text
-┌─────────────────────────────────────────────┐
-│ 1. Income tax calculator        (interactive)│
-│ 2. Your tax-year dashboard      (from data)  │
-│ 3. Personalized tips            (from data)  │
-│ 4. How to reduce your tax       (guide)      │
-│ 5. Glossary + disclaimer                     │
-└─────────────────────────────────────────────┘
-```
+### 3. Combined overview
+- The existing `/transactions` page with "All accounts" selected already shows everything. Add a small **per-account summary strip** at the top: one chip per account showing name + current balance + count of transactions in current filter, plus a "Total" chip. Clicking a chip sets the account filter.
+- The Dashboard already aggregates across accounts; no change needed there beyond confirming totals still include all accounts.
 
-Tone follows the "Both, side by side" choice: each card shows a concise summary (numbers/brackets/limits) with an expandable "Explain this" section underneath written in plain language with a relatable example ("R30k/month salary means…").
+### 4. Data layer
+- No schema change required (`account_id` stays nullable in DB to preserve existing rows), but the UI will always send a non-null `account_id` going forward.
+- Optional: add a one-time toast on the Transactions page if any legacy rows have `account_id = null`, prompting the user to assign them — **skip unless you want it**.
 
-### 1. Income tax calculator
-Inputs: annual taxable income, age group (under 65 / 65–74 / 75+), monthly RA contribution, monthly TFSA contribution, medical-aid members (main + dependants).
+## Technical notes
 
-Output:
-- Tax before rebates, age-based rebates, medical credits → net tax payable
-- Take-home pay (monthly + annual)
-- Effective rate vs marginal rate, with a visual bracket-by-bracket bar
-- "What you save by contributing to RA/TFSA" delta vs zero contributions
+- Search param via TanStack Router: `Route.useSearch()` with a `validateSearch` for `{ account?: string }`.
+- Keep all logic in the existing route files; no new routes.
+- No backend/RLS changes.
 
-All calculation logic lives in `src/lib/tax.ts` (pure functions, easy to update each tax year). Brackets/rebates/credits stored as a single `SA_TAX_YEAR` object so future updates = one file.
+## Out of scope
 
-### 2. Your tax-year dashboard
-Reads from existing tables:
-- `transactions` → tally any category named "Donations" (deductible up to 10% of taxable income) and any category named "Medical" out-of-pocket
-- `holdings` → flag holdings that look like a TFSA (we'll add a simple `account.type = 'tfsa'` filter via existing `account_id`; if no TFSA account exists, prompt to create one)
-- `recurring_transactions` → detect monthly RA / pension contributions and project the annual total against the R350k cap and 27.5% limit
+- Transfers between accounts (separate feature).
+- Making `account_id` NOT NULL in the DB (would break historical rows).
 
-Cards show: TFSA contributed this year / R36 000, RA contributed / lesser of 27.5%·income or R350k, donations / 10% cap.
-
-### 3. Personalized tips
-A short list generated from the data above. Examples:
-- "You've contributed R0 to a TFSA this tax year — using R36k/yr saves ~R7 200 in tax at the 20% bracket and grows tax-free."
-- "Your RA contributions are at 12% of income. Increasing to 27.5% would save ~Rxxx more."
-- "Detected R4 200 in donations — keep your Section 18A certificates; this could reduce taxable income."
-Tips are simple rule-based templates, not LLM — fast and predictable.
-
-### 4. How to reduce your tax (educational)
-Static expandable cards, each ≤120 words:
-- Retirement annuities (27.5% / R350k rule)
-- Tax-free savings accounts (R36k/R500k, why start young)
-- Section 18A donations (PBOs, 10% cap, certificate)
-- Medical scheme fees tax credit
-- Home-office deduction (if you WFH)
-- Travel allowance / logbook basics
-- Capital gains: annual R40k exclusion, primary-residence R2m
-
-Each card: "What it is" → "How much it saves" → "How to claim" → optional link to SARS reference.
-
-### 5. Glossary + disclaimer
-Glossary chips: taxable income, marginal rate, rebate, PAYE, IRP5, ITR12, provisional taxpayer, CGT.
-Visible disclaimer: "Educational only — not tax advice. Figures use the SARS [year] tax tables. Confirm with a registered tax practitioner."
-
-## Files added/changed
-
-- **NEW** `src/lib/tax.ts` — `SA_TAX_YEAR` constants (brackets, rebates, medical credits, TFSA/RA/donation limits) + pure functions: `calcIncomeTax`, `calcTakeHome`, `marginalRate`, `effectiveRate`, `tfsaRoom`, `raLimit`.
-- **NEW** `src/routes/_authenticated/tax.tsx` — the page with the 5 sections above.
-- **NEW** `src/components/tax/` — small subcomponents: `BracketBar`, `TaxYearStat`, `ExplainerCard`, `TipsList`.
-- **EDIT** `src/routes/_authenticated.tsx` — add Tax nav item with appropriate icon.
-- **EDIT** `src/routeTree.gen.ts` — auto-regenerates on dev (no manual edit).
-
-No DB migration, no new dependencies, no new secrets. Uses existing transactions/holdings/recurring data via the browser Supabase client (RLS already scopes per user).
-
-## Out of scope (v1)
-
-- PAYE-vs-yearly reconciliation (assumes monthly PAYE = annual÷12)
-- Capital gains tax calculator on the holdings table (could be v2)
-- Generating ITR12-ready exports
-- Other countries (code is structured so a `US_TAX_YEAR` could be added later without rewriting the calculator UI)
+Confirm and I'll implement.
