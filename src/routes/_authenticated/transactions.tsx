@@ -105,13 +105,20 @@ function TransactionsPage() {
 
 
 
-  async function remove(id: string) {
-    const { error } = await supabase.from("transactions").delete().eq("id", id);
-    if (error) return toast.error(error.message);
+  async function remove(tx: Tx) {
+    if (tx.transfer_group_id) {
+      if (!confirm("Delete both sides of this transfer?")) return;
+      const { error } = await supabase.from("transactions").delete().eq("transfer_group_id", tx.transfer_group_id);
+      if (error) return toast.error(error.message);
+    } else {
+      const { error } = await supabase.from("transactions").delete().eq("id", tx.id);
+      if (error) return toast.error(error.message);
+    }
     toast.success("Deleted");
     qc.invalidateQueries({ queryKey: ["transactions-page"] });
     qc.invalidateQueries({ queryKey: ["dashboard"] });
   }
+
 
   async function runDueRecurring() {
     if (!user || !data) return;
