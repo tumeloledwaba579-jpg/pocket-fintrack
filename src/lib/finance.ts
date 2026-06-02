@@ -9,6 +9,7 @@ export type Tx = {
   account_id: string | null;
   category_id: string | null;
   created_at: string;
+  transfer_group_id?: string | null;
 };
 
 export type Account = {
