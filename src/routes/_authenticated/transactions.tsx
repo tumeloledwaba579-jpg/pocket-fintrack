@@ -296,7 +296,9 @@ function TransactionsPage() {
               <SelectItem value="all">All types</SelectItem>
               <SelectItem value="income">Income</SelectItem>
               <SelectItem value="expense">Expense</SelectItem>
+              <SelectItem value="transfer">Transfers</SelectItem>
             </SelectContent>
+
           </Select>
           <Select value={accountFilter} onValueChange={setAccountFilter}>
             <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
