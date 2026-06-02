@@ -346,10 +346,20 @@ function TransactionsPage() {
                   {filtered.map(t => (
                     <tr key={t.id} className="border-b border-border last:border-0 hover:bg-muted/30">
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(t.occurred_on)}</td>
-                      <td className="px-4 py-3 font-medium">{t.description}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{catName(t.category_id)}</td>
+                      <td className="px-4 py-3 font-medium">
+                        <span className="inline-flex items-center gap-2">
+                          {t.transfer_group_id && (
+                            <Badge variant="secondary" className="gap-1 text-[10px]">
+                              <ArrowRightLeft className="h-3 w-3" />Transfer
+                            </Badge>
+                          )}
+                          {t.description}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{t.transfer_group_id ? "—" : catName(t.category_id)}</td>
                       <td className="px-4 py-3 text-muted-foreground">{acctName(t.account_id)}</td>
-                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${t.type === "income" ? "text-[color:var(--success)]" : "text-foreground"}`}>
+                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${t.transfer_group_id ? "text-muted-foreground" : t.type === "income" ? "text-[color:var(--success)]" : "text-foreground"}`}>
+
                         {t.type === "income" ? "+" : "−"}{format(Number(t.amount))}
                       </td>
                       <td className="px-4 py-3 text-right">
