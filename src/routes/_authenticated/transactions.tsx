@@ -198,7 +198,7 @@ function TransactionsPage() {
 
       <Card>
         <CardContent className="flex flex-wrap gap-3 p-4">
-          <Input placeholder="Search descriptions…" value={search} onChange={e => setSearch(e.target.value)} className="max-w-xs" />
+          <Input placeholder="Search descriptions…" value={searchText} onChange={e => setSearchText(e.target.value)} className="max-w-xs" />
           <Select value={filterType} onValueChange={v => setFilterType(v as any)}>
             <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -215,8 +215,8 @@ function TransactionsPage() {
             <Label className="text-xs text-muted-foreground">To</Label>
             <Input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="w-40" />
           </div>
-          {(fromDate || toDate || search || filterType !== "all") && (
-            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSearch(""); setFilterType("all"); }}>
+          {(fromDate || toDate || searchText || filterType !== "all") && (
+            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSearchText(""); setFilterType("all"); }}>
               Clear
             </Button>
           )}
