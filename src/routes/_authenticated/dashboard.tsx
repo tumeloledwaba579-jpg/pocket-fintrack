@@ -67,13 +67,19 @@ function Dashboard() {
     const accountsTotal = data.accounts.reduce((s, a) => s + Number(a.starting_balance), 0);
     let income = 0, expense = 0, monthIncome = 0, monthExpense = 0;
     for (const t of data.transactions) {
+      if (t.transfer_group_id) continue; // transfers aren't income or expense
       const amt = Number(t.amount);
       if (t.type === "income") income += amt; else expense += amt;
       if (new Date(t.occurred_on) >= monthStart) {
         if (t.type === "income") monthIncome += amt; else monthExpense += amt;
       }
     }
-    const balance = accountsTotal + income - expense;
+    // Account balance must include transfers (they move money but still affect each account)
+    let netFlow = 0;
+    for (const t of data.transactions) {
+      netFlow += t.type === "income" ? Number(t.amount) : -Number(t.amount);
+    }
+    const balance = accountsTotal + netFlow;
 
     // by category (expense)
     const catMap = new Map<string, number>();
