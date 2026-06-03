@@ -10,7 +10,9 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   LineChart, Line, AreaChart, Area, PieChart, Pie, Cell,
 } from "recharts";
-import { TrendingUp, TrendingDown, Calendar, Activity } from "lucide-react";
+import { TrendingUp, TrendingDown, Calendar, Activity, BarChart3 } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
+import { ChartCardSkeleton, PageHeaderSkeleton, StatGridSkeleton } from "@/components/page-skeletons";
 
 export const Route = createFileRoute("/_authenticated/analytics")({
   component: AnalyticsPage,
