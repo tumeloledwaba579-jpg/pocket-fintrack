@@ -125,7 +125,14 @@ function BudgetsPage() {
       <Card>
         <CardHeader><CardTitle className="font-serif">This month</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          {data.budgets.length === 0 && <p className="text-sm text-muted-foreground">No budgets yet. Create one to start tracking.</p>}
+          {data.budgets.length === 0 && (
+            <EmptyState
+              icon={PiggyBank}
+              title="No budgets yet"
+              description="Set a monthly limit on any expense category to start tracking how you spend."
+              action={<Button onClick={() => setOpen(true)}><Plus className="mr-2 h-4 w-4" /> Create your first budget</Button>}
+            />
+          )}
           {data.budgets.map(b => {
             const cat = catMap.get(b.category_id);
             const spent = spentByCat.get(b.category_id) ?? 0;
