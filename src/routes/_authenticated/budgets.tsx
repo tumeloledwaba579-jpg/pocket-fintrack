@@ -73,7 +73,17 @@ function BudgetsPage() {
     qc.invalidateQueries({ queryKey: ["budgets-page"] });
   }
 
-  if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
+  if (isLoading || !data) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <Card>
+          <CardHeader><CardTitle className="font-serif">This month</CardTitle></CardHeader>
+          <CardContent><BudgetRowsSkeleton rows={4} /></CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const catMap = new Map(data.categories.map(c => [c.id, c]));
   const spentByCat = new Map<string, number>();
