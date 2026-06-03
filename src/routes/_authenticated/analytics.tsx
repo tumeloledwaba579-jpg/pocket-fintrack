@@ -182,7 +182,20 @@ function AnalyticsPage() {
   }, [data, range]);
 
 
-  if (isLoading || !insights) return <div className="text-muted-foreground">Loading…</div>;
+  if (isLoading || !insights) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <StatGridSkeleton count={4} />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <ChartCardSkeleton />
+          <ChartCardSkeleton />
+          <ChartCardSkeleton />
+          <ChartCardSkeleton />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
