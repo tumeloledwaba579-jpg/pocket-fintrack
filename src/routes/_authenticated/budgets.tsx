@@ -10,9 +10,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, PiggyBank } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
+import { EmptyState } from "@/components/empty-state";
+import { BudgetRowsSkeleton, PageHeaderSkeleton } from "@/components/page-skeletons";
 
 import type { Category, Tx } from "@/lib/finance";
 
@@ -71,7 +73,17 @@ function BudgetsPage() {
     qc.invalidateQueries({ queryKey: ["budgets-page"] });
   }
 
-  if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
+  if (isLoading || !data) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <Card>
+          <CardHeader><CardTitle className="font-serif">This month</CardTitle></CardHeader>
+          <CardContent><BudgetRowsSkeleton rows={4} /></CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const catMap = new Map(data.categories.map(c => [c.id, c]));
   const spentByCat = new Map<string, number>();
@@ -113,7 +125,14 @@ function BudgetsPage() {
       <Card>
         <CardHeader><CardTitle className="font-serif">This month</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          {data.budgets.length === 0 && <p className="text-sm text-muted-foreground">No budgets yet. Create one to start tracking.</p>}
+          {data.budgets.length === 0 && (
+            <EmptyState
+              icon={PiggyBank}
+              title="No budgets yet"
+              description="Set a monthly limit on any expense category to start tracking how you spend."
+              action={<Button onClick={() => setOpen(true)}><Plus className="mr-2 h-4 w-4" /> Create your first budget</Button>}
+            />
+          )}
           {data.budgets.map(b => {
             const cat = catMap.get(b.category_id);
             const spent = spentByCat.get(b.category_id) ?? 0;

@@ -10,7 +10,9 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   LineChart, Line, AreaChart, Area, PieChart, Pie, Cell,
 } from "recharts";
-import { TrendingUp, TrendingDown, Calendar, Activity } from "lucide-react";
+import { TrendingUp, TrendingDown, Calendar, Activity, BarChart3 } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
+import { ChartCardSkeleton, PageHeaderSkeleton, StatGridSkeleton } from "@/components/page-skeletons";
 
 export const Route = createFileRoute("/_authenticated/analytics")({
   component: AnalyticsPage,
@@ -180,7 +182,20 @@ function AnalyticsPage() {
   }, [data, range]);
 
 
-  if (isLoading || !insights) return <div className="text-muted-foreground">Loading…</div>;
+  if (isLoading || !insights) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <StatGridSkeleton count={4} />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <ChartCardSkeleton />
+          <ChartCardSkeleton />
+          <ChartCardSkeleton />
+          <ChartCardSkeleton />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -363,7 +378,14 @@ function AnalyticsPage() {
 const tooltipStyle = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 };
 
 function Empty() {
-  return <div className="grid h-full place-items-center text-sm text-muted-foreground">Not enough data yet.</div>;
+  return (
+    <EmptyState
+      icon={BarChart3}
+      title="Not enough data yet"
+      description="Add a few transactions and this chart will come to life."
+      className="h-full py-6"
+    />
+  );
 }
 
 function Stat({ label, value, icon: Icon, accent, hint }: { label: string; value: string; icon: any; accent?: "success" | "destructive"; hint?: string }) {

@@ -11,13 +11,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { formatDate, type Account, type Category, type Tx } from "@/lib/finance";
-import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet, ArrowRightLeft } from "lucide-react";
+import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet, ArrowRightLeft, Inbox, SearchX } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserCurrency } from "@/hooks/use-currency";
 import { Badge } from "@/components/ui/badge";
 import { advance, postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
+import { EmptyState } from "@/components/empty-state";
+import { ChipRowSkeleton, PageHeaderSkeleton, TableSkeleton } from "@/components/page-skeletons";
+
 
 type SearchParams = { account?: string };
 
@@ -166,7 +169,15 @@ function TransactionsPage() {
     URL.revokeObjectURL(url);
   }
 
-  if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
+  if (isLoading || !data) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <ChipRowSkeleton count={4} />
+        <TableSkeleton rows={6} cols={5} />
+      </div>
+    );
+  }
 
   const catName = (id: string | null) => data.categories.find(c => c.id === id)?.name ?? "—";
   const acctName = (id: string | null) => data.accounts.find(a => a.id === id)?.name ?? "—";
@@ -328,7 +339,19 @@ function TransactionsPage() {
         <CardHeader><CardTitle className="font-serif">All transactions</CardTitle></CardHeader>
         <CardContent className="p-0">
           {filtered.length === 0 ? (
-            <p className="py-12 text-center text-sm text-muted-foreground">No transactions match your filters.</p>
+            data.transactions.length === 0 ? (
+              <EmptyState
+                icon={Inbox}
+                title="No transactions yet"
+                description="Once you record income or expenses they will appear here."
+              />
+            ) : (
+              <EmptyState
+                icon={SearchX}
+                title="No matches"
+                description="No transactions match your current filters. Try clearing them."
+              />
+            )
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
