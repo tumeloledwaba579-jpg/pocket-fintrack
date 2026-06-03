@@ -169,7 +169,15 @@ function TransactionsPage() {
     URL.revokeObjectURL(url);
   }
 
-  if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
+  if (isLoading || !data) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <ChipRowSkeleton count={4} />
+        <TableSkeleton rows={6} cols={5} />
+      </div>
+    );
+  }
 
   const catName = (id: string | null) => data.categories.find(c => c.id === id)?.name ?? "—";
   const acctName = (id: string | null) => data.accounts.find(a => a.id === id)?.name ?? "—";
