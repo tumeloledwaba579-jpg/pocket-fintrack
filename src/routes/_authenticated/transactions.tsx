@@ -339,7 +339,19 @@ function TransactionsPage() {
         <CardHeader><CardTitle className="font-serif">All transactions</CardTitle></CardHeader>
         <CardContent className="p-0">
           {filtered.length === 0 ? (
-            <p className="py-12 text-center text-sm text-muted-foreground">No transactions match your filters.</p>
+            data.transactions.length === 0 ? (
+              <EmptyState
+                icon={Inbox}
+                title="No transactions yet"
+                description="Once you record income or expenses they will appear here."
+              />
+            ) : (
+              <EmptyState
+                icon={SearchX}
+                title="No matches"
+                description="No transactions match your current filters. Try clearing them."
+              />
+            )
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
