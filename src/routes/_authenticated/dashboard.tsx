@@ -14,6 +14,8 @@ import { BudgetGoalAlerts } from "@/components/budget-goal-alerts";
 import { useAuth } from "@/hooks/use-auth";
 import { postDueRecurringTransactions } from "@/lib/recurring";
 import { toast } from "sonner";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
+import { PageHeaderSkeleton, StatGridSkeleton, ChartCardSkeleton } from "@/components/page-skeletons";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
