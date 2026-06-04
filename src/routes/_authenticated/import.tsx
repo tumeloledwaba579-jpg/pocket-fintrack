@@ -562,11 +562,15 @@ function ImportPage() {
                     <th className="px-3 py-2">Category</th>
                     <th className="px-3 py-2">Type</th>
                     <th className="px-3 py-2 text-right">Amount</th>
+                    <th className="px-3 py-2">Recurring</th>
                     <th className="px-3 py-2">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.slice(0, 200).map((p, i) => (
+                  {preview.slice(0, 200).map((p, i) => {
+                    const disabled = !!p.error || (skipDuplicates && !!p.duplicate);
+                    const freq = recurringMarks[i];
+                    return (
                     <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""}`}>
                       <td className="px-3 py-2 text-muted-foreground">{p.date ? formatDate(p.date) : "—"}</td>
                       <td className="px-3 py-2">{p.description || "—"}</td>
@@ -583,6 +587,40 @@ function ImportPage() {
                       <td className="px-3 py-2 text-muted-foreground capitalize">{p.type}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{isNaN(p.amount) ? "—" : fmt(p.amount)}</td>
                       <td className="px-3 py-2 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            disabled={disabled}
+                            checked={!!freq}
+                            onChange={e => {
+                              setRecurringMarks(prev => {
+                                const next = { ...prev };
+                                if (e.target.checked) next[i] = next[i] ?? "monthly";
+                                else delete next[i];
+                                return next;
+                              });
+                            }}
+                            aria-label="Mark as recurring"
+                          />
+                          {freq ? (
+                            <Select
+                              value={freq}
+                              onValueChange={v => setRecurringMarks(prev => ({ ...prev, [i]: v as Frequency }))}
+                            >
+                              <SelectTrigger className="h-7 w-[110px] px-2 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="daily">Daily</SelectItem>
+                                <SelectItem value="weekly">Weekly</SelectItem>
+                                <SelectItem value="monthly">Monthly</SelectItem>
+                                <SelectItem value="yearly">Yearly</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <span className="flex items-center gap-1 text-muted-foreground"><Repeat className="h-3 w-3" />Once</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-xs">
                         {p.error
                           ? <span className="text-destructive">{p.error}</span>
                           : p.duplicate
@@ -590,7 +628,8 @@ function ImportPage() {
                             : <span className="text-[color:var(--success)]">Ready</span>}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
               {preview.length > 200 && (
