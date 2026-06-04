@@ -17,6 +17,8 @@ import { formatDate } from "@/lib/finance";
 import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, type BankRow } from "@/lib/bank-pdf";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { extractTransactionsFromImage } from "@/lib/ocr.functions";
+import { advance, type Frequency } from "@/lib/recurring";
+import { Repeat } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/import")({
   component: ImportPage,
