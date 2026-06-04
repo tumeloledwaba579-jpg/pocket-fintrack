@@ -170,7 +170,8 @@ function TransactionsPage() {
     URL.revokeObjectURL(url);
   }
 
-  if (isLoading || !data) {
+  const showSkeleton = useMinLoadingTime(isLoading);
+  if (showSkeleton || !data) {
     return (
       <div className="space-y-6">
         <PageHeaderSkeleton />
