@@ -14,6 +14,7 @@ import { Plus, Trash2, PiggyBank } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { EmptyState } from "@/components/empty-state";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
 import { BudgetRowsSkeleton, PageHeaderSkeleton } from "@/components/page-skeletons";
 
 import type { Category, Tx } from "@/lib/finance";
