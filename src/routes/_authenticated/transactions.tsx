@@ -20,6 +20,7 @@ import { advance, postDueRecurringTransactions, type Frequency } from "@/lib/rec
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { EmptyState } from "@/components/empty-state";
 import { ChipRowSkeleton, PageHeaderSkeleton, TableSkeleton } from "@/components/page-skeletons";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
 
 
 type SearchParams = { account?: string };
