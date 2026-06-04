@@ -13,6 +13,8 @@ import { Plus, Trash2, Target } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { formatDate } from "@/lib/finance";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
+import { PageHeaderSkeleton, CardGridSkeleton } from "@/components/page-skeletons";
 
 export const Route = createFileRoute("/_authenticated/goals")({
   component: GoalsPage,
