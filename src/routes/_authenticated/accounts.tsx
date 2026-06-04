@@ -14,6 +14,8 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency, type Account, type Tx } from "@/lib/finance";
 import { ShareAccountDialog } from "@/components/share-account-dialog";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
+import { PageHeaderSkeleton, CardGridSkeleton } from "@/components/page-skeletons";
 
 export const Route = createFileRoute("/_authenticated/accounts")({
   component: AccountsPage,
