@@ -13,6 +13,7 @@ import {
 import { TrendingUp, TrendingDown, Calendar, Activity, BarChart3 } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { ChartCardSkeleton, PageHeaderSkeleton, StatGridSkeleton } from "@/components/page-skeletons";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
 
 export const Route = createFileRoute("/_authenticated/analytics")({
   component: AnalyticsPage,
