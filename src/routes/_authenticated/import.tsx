@@ -150,6 +150,7 @@ function ImportPage() {
     setMapping(["date", "description", "amount"]);
     setDefaultType("auto");
     setAutoMapped(true);
+    setRecurringMarks({});
   }
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
