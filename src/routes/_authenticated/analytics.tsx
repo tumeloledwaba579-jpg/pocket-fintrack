@@ -183,7 +183,8 @@ function AnalyticsPage() {
   }, [data, range]);
 
 
-  if (isLoading || !insights) {
+  const showSkeleton = useMinLoadingTime(isLoading);
+  if (showSkeleton || !insights) {
     return (
       <div className="space-y-6">
         <PageHeaderSkeleton />
