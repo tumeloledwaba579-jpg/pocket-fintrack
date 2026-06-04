@@ -13,6 +13,7 @@ import {
 import { TrendingUp, TrendingDown, Calendar, Activity, BarChart3 } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { ChartCardSkeleton, PageHeaderSkeleton, StatGridSkeleton } from "@/components/page-skeletons";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
 
 export const Route = createFileRoute("/_authenticated/analytics")({
   component: AnalyticsPage,
@@ -182,7 +183,8 @@ function AnalyticsPage() {
   }, [data, range]);
 
 
-  if (isLoading || !insights) {
+  const showSkeleton = useMinLoadingTime(isLoading);
+  if (showSkeleton || !insights) {
     return (
       <div className="space-y-6">
         <PageHeaderSkeleton />

@@ -14,6 +14,8 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency, type Account, type Tx } from "@/lib/finance";
 import { ShareAccountDialog } from "@/components/share-account-dialog";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
+import { PageHeaderSkeleton, CardGridSkeleton } from "@/components/page-skeletons";
 
 export const Route = createFileRoute("/_authenticated/accounts")({
   component: AccountsPage,
@@ -61,7 +63,15 @@ function AccountsPage() {
     qc.invalidateQueries({ queryKey: ["accounts-page"] });
   }
 
-  if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
+  const showSkeleton = useMinLoadingTime(isLoading);
+  if (showSkeleton || !data) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <CardGridSkeleton count={3} />
+      </div>
+    );
+  }
 
   function currentBalance(acc: Account) {
     let bal = Number(acc.starting_balance);

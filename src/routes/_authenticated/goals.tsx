@@ -13,6 +13,8 @@ import { Plus, Trash2, Target } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { formatDate } from "@/lib/finance";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
+import { PageHeaderSkeleton, CardGridSkeleton } from "@/components/page-skeletons";
 
 export const Route = createFileRoute("/_authenticated/goals")({
   component: GoalsPage,
@@ -86,7 +88,15 @@ function GoalsPage() {
     qc.invalidateQueries({ queryKey: ["goals-page"] });
   }
 
-  if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
+  const showSkeleton = useMinLoadingTime(isLoading);
+  if (showSkeleton || !data) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <CardGridSkeleton count={2} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

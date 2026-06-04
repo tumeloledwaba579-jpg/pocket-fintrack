@@ -20,6 +20,7 @@ import { advance, postDueRecurringTransactions, type Frequency } from "@/lib/rec
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { EmptyState } from "@/components/empty-state";
 import { ChipRowSkeleton, PageHeaderSkeleton, TableSkeleton } from "@/components/page-skeletons";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
 
 
 type SearchParams = { account?: string };
@@ -169,7 +170,8 @@ function TransactionsPage() {
     URL.revokeObjectURL(url);
   }
 
-  if (isLoading || !data) {
+  const showSkeleton = useMinLoadingTime(isLoading);
+  if (showSkeleton || !data) {
     return (
       <div className="space-y-6">
         <PageHeaderSkeleton />

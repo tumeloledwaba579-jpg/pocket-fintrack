@@ -14,6 +14,9 @@ import { BudgetGoalAlerts } from "@/components/budget-goal-alerts";
 import { useAuth } from "@/hooks/use-auth";
 import { postDueRecurringTransactions } from "@/lib/recurring";
 import { toast } from "sonner";
+import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
+import { PageHeaderSkeleton, StatGridSkeleton, ChartCardSkeleton } from "@/components/page-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -114,7 +117,35 @@ function Dashboard() {
     return { balance, monthIncome, monthExpense, monthNet: monthIncome - monthExpense, byCategory, months, recent: data.transactions.slice(0, 8) };
   }, [data]);
 
-  if (isLoading || !stats || !data) return <div className="text-muted-foreground">Loading…</div>;
+  const showSkeleton = useMinLoadingTime(isLoading);
+  if (showSkeleton || !data || !stats) {
+    return (
+      <div className="space-y-6">
+        <PageHeaderSkeleton />
+        <StatGridSkeleton count={4} />
+        <div className="grid gap-4 lg:grid-cols-3">
+          <ChartCardSkeleton className="lg:col-span-2" />
+          <ChartCardSkeleton />
+        </div>
+        <Card>
+          <CardHeader><Skeleton className="h-5 w-48" /></CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Skeleton className="h-4 w-40" />
+                    <Skeleton className="h-3 w-24" />
+                  </div>
+                  <Skeleton className="h-4 w-20" />
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const catName = (id: string | null) => data.categories.find(c => c.id === id)?.name ?? "—";
 
