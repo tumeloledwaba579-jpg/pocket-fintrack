@@ -376,9 +376,42 @@ function ImportPage() {
       }
       inserted += chunk.length;
     }
+
+    // Create recurring schedules for any rows the user marked as recurring.
+    const recurringPayload = preview
+      .map((p, idx) => ({ p, idx, freq: recurringMarks[idx] }))
+      .filter(({ p, freq }) => !!freq && !p.error && !(skipDuplicates && p.duplicate))
+      .map(({ p, freq }) => ({
+        user_id: user.id,
+        account_id: accountId,
+        category_id: p.category ?? null,
+        amount: p.amount,
+        type: p.type,
+        description: p.description,
+        notes: p.notes ?? null,
+        frequency: freq as Frequency,
+        next_occurrence: advance(p.date, freq as Frequency),
+        active: true,
+      }));
+    let recurringCreated = 0;
+    if (recurringPayload.length > 0) {
+      const { error: recErr } = await supabase.from("recurring_transactions").insert(recurringPayload);
+      if (recErr) {
+        setImporting(false);
+        toast.error(`Imported transactions, but failed to create recurring schedules: ${recErr.message}`);
+        qc.invalidateQueries();
+        return;
+      }
+      recurringCreated = recurringPayload.length;
+    }
+
     setImporting(false);
-    toast.success(`Imported ${inserted} transactions`);
-    setRows([]); setMapping([]);
+    toast.success(
+      recurringCreated > 0
+        ? `Imported ${inserted} transactions · ${recurringCreated} recurring schedule${recurringCreated > 1 ? "s" : ""} created`
+        : `Imported ${inserted} transactions`
+    );
+    setRows([]); setMapping([]); setRecurringMarks({});
     qc.invalidateQueries();
   }
 
