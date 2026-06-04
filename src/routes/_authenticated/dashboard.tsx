@@ -16,6 +16,7 @@ import { postDueRecurringTransactions } from "@/lib/recurring";
 import { toast } from "sonner";
 import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
 import { PageHeaderSkeleton, StatGridSkeleton, ChartCardSkeleton } from "@/components/page-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
