@@ -17,6 +17,8 @@ import { formatDate } from "@/lib/finance";
 import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, type BankRow } from "@/lib/bank-pdf";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { extractTransactionsFromImage } from "@/lib/ocr.functions";
+import { advance, type Frequency } from "@/lib/recurring";
+import { Repeat } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/import")({
   component: ImportPage,
@@ -133,6 +135,8 @@ function ImportPage() {
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [autoCategorize, setAutoCategorize] = useState(true);
   const [autoMapped, setAutoMapped] = useState(false);
+  // Per-row recurring marks: dedup-key -> frequency
+  const [recurringMarks, setRecurringMarks] = useState<Record<number, Frequency>>({});
 
   function loadBankRows(bankRows: BankRow[]) {
     const header = ["Date", "Description", "Amount"];
@@ -146,6 +150,7 @@ function ImportPage() {
     setMapping(["date", "description", "amount"]);
     setDefaultType("auto");
     setAutoMapped(true);
+    setRecurringMarks({});
   }
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -169,6 +174,7 @@ function ImportPage() {
       const headers = parsed[0];
       setMapping(guessMapping(headers));
       setAutoMapped(false);
+      setRecurringMarks({});
       toast.success(`Loaded ${parsed.length} rows`);
     };
     reader.readAsText(file);
@@ -370,9 +376,42 @@ function ImportPage() {
       }
       inserted += chunk.length;
     }
+
+    // Create recurring schedules for any rows the user marked as recurring.
+    const recurringPayload = preview
+      .map((p, idx) => ({ p, idx, freq: recurringMarks[idx] }))
+      .filter(({ p, freq }) => !!freq && !p.error && !(skipDuplicates && p.duplicate))
+      .map(({ p, freq }) => ({
+        user_id: user.id,
+        account_id: accountId,
+        category_id: p.category ?? null,
+        amount: p.amount,
+        type: p.type,
+        description: p.description,
+        notes: p.notes ?? null,
+        frequency: freq as Frequency,
+        next_occurrence: advance(p.date, freq as Frequency),
+        active: true,
+      }));
+    let recurringCreated = 0;
+    if (recurringPayload.length > 0) {
+      const { error: recErr } = await supabase.from("recurring_transactions").insert(recurringPayload);
+      if (recErr) {
+        setImporting(false);
+        toast.error(`Imported transactions, but failed to create recurring schedules: ${recErr.message}`);
+        qc.invalidateQueries();
+        return;
+      }
+      recurringCreated = recurringPayload.length;
+    }
+
     setImporting(false);
-    toast.success(`Imported ${inserted} transactions`);
-    setRows([]); setMapping([]);
+    toast.success(
+      recurringCreated > 0
+        ? `Imported ${inserted} transactions · ${recurringCreated} recurring schedule${recurringCreated > 1 ? "s" : ""} created`
+        : `Imported ${inserted} transactions`
+    );
+    setRows([]); setMapping([]); setRecurringMarks({});
     qc.invalidateQueries();
   }
 
@@ -523,11 +562,15 @@ function ImportPage() {
                     <th className="px-3 py-2">Category</th>
                     <th className="px-3 py-2">Type</th>
                     <th className="px-3 py-2 text-right">Amount</th>
+                    <th className="px-3 py-2">Recurring</th>
                     <th className="px-3 py-2">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.slice(0, 200).map((p, i) => (
+                  {preview.slice(0, 200).map((p, i) => {
+                    const disabled = !!p.error || (skipDuplicates && !!p.duplicate);
+                    const freq = recurringMarks[i];
+                    return (
                     <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""}`}>
                       <td className="px-3 py-2 text-muted-foreground">{p.date ? formatDate(p.date) : "—"}</td>
                       <td className="px-3 py-2">{p.description || "—"}</td>
@@ -544,6 +587,40 @@ function ImportPage() {
                       <td className="px-3 py-2 text-muted-foreground capitalize">{p.type}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{isNaN(p.amount) ? "—" : fmt(p.amount)}</td>
                       <td className="px-3 py-2 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            disabled={disabled}
+                            checked={!!freq}
+                            onChange={e => {
+                              setRecurringMarks(prev => {
+                                const next = { ...prev };
+                                if (e.target.checked) next[i] = next[i] ?? "monthly";
+                                else delete next[i];
+                                return next;
+                              });
+                            }}
+                            aria-label="Mark as recurring"
+                          />
+                          {freq ? (
+                            <Select
+                              value={freq}
+                              onValueChange={v => setRecurringMarks(prev => ({ ...prev, [i]: v as Frequency }))}
+                            >
+                              <SelectTrigger className="h-7 w-[110px] px-2 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="daily">Daily</SelectItem>
+                                <SelectItem value="weekly">Weekly</SelectItem>
+                                <SelectItem value="monthly">Monthly</SelectItem>
+                                <SelectItem value="yearly">Yearly</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <span className="flex items-center gap-1 text-muted-foreground"><Repeat className="h-3 w-3" />Once</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-xs">
                         {p.error
                           ? <span className="text-destructive">{p.error}</span>
                           : p.duplicate
@@ -551,7 +628,8 @@ function ImportPage() {
                             : <span className="text-[color:var(--success)]">Ready</span>}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
               {preview.length > 200 && (
