@@ -136,7 +136,7 @@ function ImportPage() {
   const [autoCategorize, setAutoCategorize] = useState(true);
   const [autoMapped, setAutoMapped] = useState(false);
   // Per-row recurring marks: dedup-key -> frequency
-  const [recurringMarks, setRecurringMarks] = useState<Record<string, Frequency>>({});
+  const [recurringMarks, setRecurringMarks] = useState<Record<number, Frequency>>({});
 
   function loadBankRows(bankRows: BankRow[]) {
     const header = ["Date", "Description", "Amount"];
