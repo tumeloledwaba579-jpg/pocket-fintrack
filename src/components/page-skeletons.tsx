@@ -98,3 +98,25 @@ export function BudgetRowsSkeleton({ rows = 4 }: { rows?: number }) {
     </div>
   );
 }
+
+export function CardGridSkeleton({ count = 3 }: { count?: number }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {Array.from({ length: count }).map((_, i) => (
+        <Card key={i}>
+          <CardHeader className="flex flex-row items-start justify-between space-y-0">
+            <div className="space-y-2">
+              <Skeleton className="h-5 w-32" />
+              <Skeleton className="h-3 w-16" />
+            </div>
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-3 w-40" />
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
