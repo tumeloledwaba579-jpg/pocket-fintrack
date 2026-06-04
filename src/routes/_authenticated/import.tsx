@@ -174,6 +174,7 @@ function ImportPage() {
       const headers = parsed[0];
       setMapping(guessMapping(headers));
       setAutoMapped(false);
+      setRecurringMarks({});
       toast.success(`Loaded ${parsed.length} rows`);
     };
     reader.readAsText(file);
