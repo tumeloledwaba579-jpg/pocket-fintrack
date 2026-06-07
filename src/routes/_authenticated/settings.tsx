@@ -41,15 +41,18 @@ function SettingsPage() {
 
   const saveProfile = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("profiles")
-        .update({ full_name: fullName, currency, updated_at: new Date().toISOString() })
-        .eq("id", user!.id);
+        .upsert({ id: user!.id, full_name: fullName, currency, updated_at: new Date().toISOString() }, { onConflict: "id" })
+        .select()
+        .single();
       if (error) throw error;
+      if (!data) throw new Error("Failed to save profile");
     },
     onSuccess: () => {
       toast.success("Profile updated");
       qc.invalidateQueries({ queryKey: ["profile"] });
+      qc.invalidateQueries({ queryKey: ["user-currency"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
