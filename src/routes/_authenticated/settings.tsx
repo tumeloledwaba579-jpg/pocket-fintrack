@@ -50,6 +50,7 @@ function SettingsPage() {
     onSuccess: () => {
       toast.success("Profile updated");
       qc.invalidateQueries({ queryKey: ["profile"] });
+      qc.invalidateQueries({ queryKey: ["user-currency"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
