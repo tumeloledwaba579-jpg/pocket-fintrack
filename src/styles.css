@@ -108,6 +108,13 @@
   --chart-3: oklch(0.78 0.13 200);
   --chart-4: oklch(0.74 0.15 155);
   --chart-5: oklch(0.8 0.15 75);
+  --sidebar: oklch(0.18 0.05 260);
+  --sidebar-foreground: oklch(0.93 0.015 240);
+  --sidebar-primary: oklch(0.7 0.12 240);
+  --sidebar-primary-foreground: oklch(0.15 0.04 260);
+  --sidebar-accent: oklch(0.25 0.06 260);
+  --sidebar-accent-foreground: oklch(0.95 0.01 240);
+  --sidebar-border: oklch(0.28 0.05 260);
 }
 
 @layer base {
