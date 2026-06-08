@@ -185,11 +185,11 @@ function InvestmentsPage() {
                         <td className="px-4 py-3 font-mono font-semibold">{h.symbol}</td>
                         <td className="px-4 py-3 text-muted-foreground">{h.name}</td>
                         <td className="px-4 py-3 text-right tabular-nums">{Number(h.quantity)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{format(Number(h.cost_basis), h.currency)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{format(Number(h.current_price), h.currency)}</td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{format(value, h.currency)}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{format(Number(h.cost_basis))}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{format(Number(h.current_price))}</td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{format(value)}</td>
                         <td className={`px-4 py-3 text-right font-semibold tabular-nums ${pl >= 0 ? "text-[color:var(--success)]" : "text-destructive"}`}>
-                          {pl >= 0 ? "+" : ""}{format(pl, h.currency)}
+                          {pl >= 0 ? "+" : ""}{format(pl)}
                         </td>
                         <td className={`px-4 py-3 text-right font-semibold tabular-nums ${pl >= 0 ? "text-[color:var(--success)]" : "text-destructive"}`}>
                           {cost > 0 ? `${pl >= 0 ? "+" : ""}${((pl / cost) * 100).toFixed(2)}%` : "—"}
