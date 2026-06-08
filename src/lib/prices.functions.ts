@@ -43,7 +43,17 @@ export const refreshHoldingPrices = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     if (!holdings || holdings.length === 0) return { updated: 0, results: [] as PriceResult[] };
 
-    const results = await Promise.all(holdings.map((h) => fetchYahoo(h.symbol)));
+    const results = await Promise.all(
+      holdings.map(async (h) => {
+        let r = await fetchYahoo(h.symbol);
+        // JSE-listed tickers need a .JO suffix on Yahoo
+        if (r.price == null && !h.symbol.includes(".") && !CRYPTO_TICKERS.has(h.symbol.toUpperCase())) {
+          const jo = await fetchYahoo(`${h.symbol.toUpperCase()}.JO`);
+          if (jo.price != null) r = { ...jo, symbol: h.symbol };
+        }
+        return r;
+      })
+    );
 
     let updated = 0;
     await Promise.all(
