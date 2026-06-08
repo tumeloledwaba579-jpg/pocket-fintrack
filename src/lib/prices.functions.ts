@@ -11,25 +11,43 @@ const CRYPTO_TICKERS = new Set([
 async function fetchYahoo(symbol: string): Promise<PriceResult> {
   // Auto-map bare crypto tickers to Yahoo's USD pair format
   const ySymbol = CRYPTO_TICKERS.has(symbol.toUpperCase()) ? `${symbol.toUpperCase()}-USD` : symbol;
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySymbol)}?interval=1d&range=1d`;
-  try {
-    const res = await fetch(url, {
-      headers: {
-        // Yahoo blocks default fetch UA; mimic a browser.
-        "User-Agent": "Mozilla/5.0 (compatible; SmartMoney/1.0)",
-        Accept: "application/json",
-      },
-    });
-    if (!res.ok) return { symbol, price: null, error: `HTTP ${res.status}` };
-    const json: any = await res.json();
-    const result = json?.chart?.result?.[0];
-    const price = result?.meta?.regularMarketPrice;
-    const currency = result?.meta?.currency;
-    if (typeof price !== "number") return { symbol, price: null, error: "No price" };
-    return { symbol, price, currency };
-  } catch (e: any) {
-    return { symbol, price: null, error: e?.message ?? "Fetch failed" };
+  const hosts = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
+  let lastError = "Fetch failed";
+  for (const host of hosts) {
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(ySymbol)}?interval=1d&range=1d`;
+    try {
+      const res = await fetch(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+          Accept: "application/json,text/plain,*/*",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`;
+        console.warn(`[prices] ${ySymbol} @ ${host} -> ${res.status}`);
+        continue;
+      }
+      const json: any = await res.json();
+      const result = json?.chart?.result?.[0];
+      let price = result?.meta?.regularMarketPrice;
+      let currency = result?.meta?.currency;
+      if (typeof price !== "number") {
+        lastError = "No price";
+        continue;
+      }
+      // Yahoo reports JSE prices in cents (ZAc) — convert to rand
+      if (currency === "ZAc") {
+        price = price / 100;
+        currency = "ZAR";
+      }
+      return { symbol, price, currency };
+    } catch (e: any) {
+      lastError = e?.message ?? "Fetch failed";
+      console.warn(`[prices] ${ySymbol} @ ${host} threw: ${lastError}`);
+    }
   }
+  return { symbol, price: null, error: lastError };
 }
 
 export const refreshHoldingPrices = createServerFn({ method: "POST" })
