@@ -35,6 +35,7 @@ async function fetchData() {
 
 function AccountsPage() {
   const { data, isLoading } = useQuery({ queryKey: ["accounts-page"], queryFn: fetchData });
+  const { format: fmt } = useUserCurrency();
   const qc = useQueryClient();
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -134,8 +135,8 @@ function AccountsPage() {
               </div>
             </CardHeader>
             <CardContent>
-              <div className="font-serif text-3xl font-semibold tabular-nums">{formatCurrency(currentBalance(acc), acc.currency)}</div>
-              <p className="mt-1 text-xs text-muted-foreground">Started at {formatCurrency(Number(acc.starting_balance), acc.currency)}</p>
+              <div className="font-serif text-3xl font-semibold tabular-nums">{fmt(currentBalance(acc))}</div>
+              <p className="mt-1 text-xs text-muted-foreground">Started at {fmt(Number(acc.starting_balance))}</p>
               <Link
                 to="/transactions"
                 search={{ account: acc.id }}
