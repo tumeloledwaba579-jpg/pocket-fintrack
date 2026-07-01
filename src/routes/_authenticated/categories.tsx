@@ -96,12 +96,13 @@ function CategoriesPage() {
         </div>
       </div>
 
+      <SmartRulesCard categories={data} />
+
       <div className="grid gap-4 lg:grid-cols-2">
         <CategoryList title="Expense" items={expense} onDelete={remove} />
         <CategoryList title="Income" items={income} onDelete={remove} />
       </div>
 
-      <SmartRulesCard categories={data} />
     </div>
   );
 }
