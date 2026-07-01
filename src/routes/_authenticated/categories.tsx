@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Trash2, Sparkles } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import type { Category } from "@/lib/finance";
@@ -51,45 +52,8 @@ function CategoriesPage() {
     qc.invalidateQueries({ queryKey: ["categories-page"] });
   }
 
-  async function addDefaults() {
-    if (!user) return;
-    const defaults: { name: string; kind: "income" | "expense"; color: string }[] = [
-      // Income
-      { name: "Salary", kind: "income", color: "#0d7a5f" },
-      { name: "Freelance", kind: "income", color: "#3b6fa0" },
-      { name: "Investments", kind: "income", color: "#c9a84c" },
-      { name: "Bonus", kind: "income", color: "#7d9b76" },
-      { name: "Refunds", kind: "income", color: "#5cbdb9" },
-      { name: "Rental Income", kind: "income", color: "#a0522d" },
-      // Expense
-      { name: "Groceries", kind: "expense", color: "#1e3a5f" },
-      { name: "Dining", kind: "expense", color: "#c14a4a" },
-      { name: "Transport", kind: "expense", color: "#3b6fa0" },
-      { name: "Housing", kind: "expense", color: "#0f1b3d" },
-      { name: "Utilities", kind: "expense", color: "#5a7ca8" },
-      { name: "Entertainment", kind: "expense", color: "#7d5ba6" },
-      { name: "Health", kind: "expense", color: "#0d7a5f" },
-      { name: "Shopping", kind: "expense", color: "#c9a84c" },
-      { name: "Insurance", kind: "expense", color: "#4a5568" },
-      { name: "Subscriptions", kind: "expense", color: "#9b72cf" },
-      { name: "Education", kind: "expense", color: "#2d8a9e" },
-      { name: "Travel", kind: "expense", color: "#e85d3a" },
-      { name: "Gifts & Donations", kind: "expense", color: "#e88aab" },
-      { name: "Personal Care", kind: "expense", color: "#c17c74" },
-      { name: "Fees & Charges", kind: "expense", color: "#718096" },
-      { name: "Other", kind: "expense", color: "#94a3b8" },
-    ];
-    const existing = new Set((data ?? []).map(c => `${c.kind}:${c.name.toLowerCase()}`));
-    const toInsert = defaults
-      .filter(d => !existing.has(`${d.kind}:${d.name.toLowerCase()}`))
-      .map(d => ({ ...d, user_id: user.id }));
-    if (toInsert.length === 0) return toast.info("All default categories already exist");
-    const { error } = await supabase.from("categories").insert(toInsert);
-    if (error) return toast.error(error.message);
-    toast.success(`Added ${toInsert.length} default categor${toInsert.length === 1 ? "y" : "ies"}`);
-    qc.invalidateQueries({ queryKey: ["categories-page"] });
-    qc.invalidateQueries({ queryKey: ["categories"] });
-  }
+
+
 
   if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
 
@@ -104,9 +68,7 @@ function CategoriesPage() {
           <p className="text-sm text-muted-foreground">Organize how you classify income and spending.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={addDefaults}>
-            <Sparkles className="mr-2 h-4 w-4" /> Add defaults
-          </Button>
+
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" /> New category</Button></DialogTrigger>
           <DialogContent>
@@ -134,12 +96,13 @@ function CategoriesPage() {
         </div>
       </div>
 
+      <SmartRulesCard categories={data} />
+
       <div className="grid gap-4 lg:grid-cols-2">
         <CategoryList title="Expense" items={expense} onDelete={remove} />
         <CategoryList title="Income" items={income} onDelete={remove} />
       </div>
 
-      <SmartRulesCard categories={data} />
     </div>
   );
 }
@@ -165,14 +128,30 @@ function SmartRulesCard({ categories }: { categories: Category[] }) {
     const { error } = await supabase
       .from("category_rules")
       .insert({ user_id: user.id, keyword: k, category_id: categoryId });
+    if (error) {
+      setSaving(false);
+      return toast.error(error.message);
+    }
+    // Backfill: apply this rule to all existing transactions whose description matches
+    const { data: updated, error: upErr } = await supabase
+      .from("transactions")
+      .update({ category_id: categoryId })
+      .eq("user_id", user.id)
+      .ilike("description", `%${k}%`)
+      .select("id");
     setSaving(false);
-    if (error) return toast.error(error.message);
+    if (upErr) toast.error(`Rule added, but backfill failed: ${upErr.message}`);
+    else {
+      const n = updated?.length ?? 0;
+      toast.success(n > 0 ? `Rule added — updated ${n} matching transaction${n === 1 ? "" : "s"}` : "Rule added");
+    }
     setKeyword("");
     setCategoryId("");
-    toast.success("Rule added");
     qc.invalidateQueries({ queryKey: ["category-rules"] });
     qc.invalidateQueries({ queryKey: ["import-refs"] });
+    qc.invalidateQueries({ queryKey: ["transactions"] });
   }
+
 
   async function removeRule(id: string) {
     const { error } = await supabase.from("category_rules").delete().eq("id", id);
