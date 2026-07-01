@@ -52,45 +52,8 @@ function CategoriesPage() {
     qc.invalidateQueries({ queryKey: ["categories-page"] });
   }
 
-  async function addDefaults() {
-    if (!user) return;
-    const defaults: { name: string; kind: "income" | "expense"; color: string }[] = [
-      // Income
-      { name: "Salary", kind: "income", color: "#0d7a5f" },
-      { name: "Freelance", kind: "income", color: "#3b6fa0" },
-      { name: "Investments", kind: "income", color: "#c9a84c" },
-      { name: "Bonus", kind: "income", color: "#7d9b76" },
-      { name: "Refunds", kind: "income", color: "#5cbdb9" },
-      { name: "Rental Income", kind: "income", color: "#a0522d" },
-      // Expense
-      { name: "Groceries", kind: "expense", color: "#1e3a5f" },
-      { name: "Dining", kind: "expense", color: "#c14a4a" },
-      { name: "Transport", kind: "expense", color: "#3b6fa0" },
-      { name: "Housing", kind: "expense", color: "#0f1b3d" },
-      { name: "Utilities", kind: "expense", color: "#5a7ca8" },
-      { name: "Entertainment", kind: "expense", color: "#7d5ba6" },
-      { name: "Health", kind: "expense", color: "#0d7a5f" },
-      { name: "Shopping", kind: "expense", color: "#c9a84c" },
-      { name: "Insurance", kind: "expense", color: "#4a5568" },
-      { name: "Subscriptions", kind: "expense", color: "#9b72cf" },
-      { name: "Education", kind: "expense", color: "#2d8a9e" },
-      { name: "Travel", kind: "expense", color: "#e85d3a" },
-      { name: "Gifts & Donations", kind: "expense", color: "#e88aab" },
-      { name: "Personal Care", kind: "expense", color: "#c17c74" },
-      { name: "Fees & Charges", kind: "expense", color: "#718096" },
-      { name: "Other", kind: "expense", color: "#94a3b8" },
-    ];
-    const existing = new Set((data ?? []).map(c => `${c.kind}:${c.name.toLowerCase()}`));
-    const toInsert = defaults
-      .filter(d => !existing.has(`${d.kind}:${d.name.toLowerCase()}`))
-      .map(d => ({ ...d, user_id: user.id }));
-    if (toInsert.length === 0) return toast.info("All default categories already exist");
-    const { error } = await supabase.from("categories").insert(toInsert);
-    if (error) return toast.error(error.message);
-    toast.success(`Added ${toInsert.length} default categor${toInsert.length === 1 ? "y" : "ies"}`);
-    qc.invalidateQueries({ queryKey: ["categories-page"] });
-    qc.invalidateQueries({ queryKey: ["categories"] });
-  }
+
+
 
   if (isLoading || !data) return <div className="text-muted-foreground">Loading…</div>;
 
