@@ -1,6 +1,7 @@
 import { createFileRoute, redirect, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,12 +18,43 @@ export const Route = createFileRoute("/auth")({
   head: () => ({ meta: [{ title: "Sign in — Smart Money" }] }),
 });
 
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+      <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.4-1.66 4.1-5.5 4.1-3.32 0-6.02-2.75-6.02-6.15S8.68 5.9 12 5.9c1.88 0 3.14.8 3.86 1.5l2.63-2.53C16.86 3.3 14.66 2.3 12 2.3 6.9 2.3 2.8 6.4 2.8 11.5S6.9 20.7 12 20.7c6.94 0 9.2-4.87 9.2-7.4 0-.5-.05-.88-.12-1.25H12z"/>
+    </svg>
+  );
+}
+
+function AppleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden fill="currentColor">
+      <path d="M16.365 1.43c0 1.14-.42 2.23-1.24 3.06-.86.88-2.3 1.56-3.4 1.47-.14-1.13.44-2.28 1.22-3.06.9-.88 2.44-1.55 3.42-1.47zM20.5 17.06c-.57 1.32-.84 1.9-1.58 3.06-1.02 1.62-2.46 3.65-4.25 3.66-1.6.02-2-1.03-4.17-1.02-2.17.01-2.62 1.04-4.21 1.03-1.79-.02-3.15-1.85-4.17-3.47C.36 16.7-.16 12.03 1.55 9.66 2.77 7.97 4.66 6.99 6.44 6.99c1.82 0 2.97 1 4.47 1 1.46 0 2.35-1 4.45-1 1.6 0 3.29.87 4.5 2.37-3.96 2.17-3.32 7.83.64 9.5z"/>
+    </svg>
+  );
+}
+
 function AuthPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState<"google" | "apple" | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+
+  async function oauth(provider: "google" | "apple") {
+    setOauthLoading(provider);
+    const result = await lovable.auth.signInWithOAuth(provider, {
+      redirect_uri: window.location.origin,
+    });
+    if (result.error) {
+      setOauthLoading(null);
+      toast.error(result.error.message ?? `Could not sign in with ${provider}`);
+      return;
+    }
+    if (result.redirected) return;
+    navigate({ to: "/dashboard" });
+  }
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
@@ -50,6 +82,39 @@ function AuthPage() {
     toast.success("Account created — check your email to confirm.");
   }
 
+  const providerButtons = (
+    <div className="space-y-2">
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full"
+        disabled={oauthLoading !== null}
+        onClick={() => oauth("google")}
+      >
+        <GoogleIcon />
+        <span className="ml-2">Continue with Google</span>
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full"
+        disabled={oauthLoading !== null}
+        onClick={() => oauth("apple")}
+      >
+        <AppleIcon />
+        <span className="ml-2">Continue with Apple</span>
+      </Button>
+    </div>
+  );
+
+  const divider = (
+    <div className="my-4 flex items-center gap-3">
+      <div className="h-px flex-1 bg-border" />
+      <span className="text-xs uppercase tracking-wider text-muted-foreground">or email</span>
+      <div className="h-px flex-1 bg-border" />
+    </div>
+  );
+
   return (
     <div className="grid min-h-screen place-items-center bg-muted/40 px-4">
       <div className="w-full max-w-md">
@@ -69,34 +134,42 @@ function AuthPage() {
                 <TabsTrigger value="signup">Sign up</TabsTrigger>
               </TabsList>
               <TabsContent value="signin">
-                <form onSubmit={signIn} className="space-y-4 pt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="si-email">Email</Label>
-                    <Input id="si-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="si-pw">Password</Label>
-                    <Input id="si-pw" type="password" required value={password} onChange={e => setPassword(e.target.value)} />
-                  </div>
-                  <Button type="submit" className="w-full" disabled={loading}>Sign in</Button>
-                </form>
+                <div className="pt-4">
+                  {providerButtons}
+                  {divider}
+                  <form onSubmit={signIn} className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="si-email">Email</Label>
+                      <Input id="si-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="si-pw">Password</Label>
+                      <Input id="si-pw" type="password" required value={password} onChange={e => setPassword(e.target.value)} />
+                    </div>
+                    <Button type="submit" className="w-full" disabled={loading}>Sign in</Button>
+                  </form>
+                </div>
               </TabsContent>
               <TabsContent value="signup">
-                <form onSubmit={signUp} className="space-y-4 pt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="su-name">Full name</Label>
-                    <Input id="su-name" required value={fullName} onChange={e => setFullName(e.target.value)} />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="su-email">Email</Label>
-                    <Input id="su-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="su-pw">Password</Label>
-                    <Input id="su-pw" type="password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)} />
-                  </div>
-                  <Button type="submit" className="w-full" disabled={loading}>Create account</Button>
-                </form>
+                <div className="pt-4">
+                  {providerButtons}
+                  {divider}
+                  <form onSubmit={signUp} className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="su-name">Full name</Label>
+                      <Input id="su-name" required value={fullName} onChange={e => setFullName(e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="su-email">Email</Label>
+                      <Input id="su-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="su-pw">Password</Label>
+                      <Input id="su-pw" type="password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)} />
+                    </div>
+                    <Button type="submit" className="w-full" disabled={loading}>Create account</Button>
+                  </form>
+                </div>
               </TabsContent>
             </Tabs>
           </CardContent>
