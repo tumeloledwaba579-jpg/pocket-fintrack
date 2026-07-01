@@ -105,9 +105,7 @@ function CategoriesPage() {
           <p className="text-sm text-muted-foreground">Organize how you classify income and spending.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={addDefaults}>
-            <Sparkles className="mr-2 h-4 w-4" /> Add defaults
-          </Button>
+
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" /> New category</Button></DialogTrigger>
           <DialogContent>
