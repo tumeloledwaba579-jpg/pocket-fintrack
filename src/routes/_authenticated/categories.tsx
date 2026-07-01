@@ -128,14 +128,30 @@ function SmartRulesCard({ categories }: { categories: Category[] }) {
     const { error } = await supabase
       .from("category_rules")
       .insert({ user_id: user.id, keyword: k, category_id: categoryId });
+    if (error) {
+      setSaving(false);
+      return toast.error(error.message);
+    }
+    // Backfill: apply this rule to all existing transactions whose description matches
+    const { data: updated, error: upErr } = await supabase
+      .from("transactions")
+      .update({ category_id: categoryId })
+      .eq("user_id", user.id)
+      .ilike("description", `%${k}%`)
+      .select("id");
     setSaving(false);
-    if (error) return toast.error(error.message);
+    if (upErr) toast.error(`Rule added, but backfill failed: ${upErr.message}`);
+    else {
+      const n = updated?.length ?? 0;
+      toast.success(n > 0 ? `Rule added — updated ${n} matching transaction${n === 1 ? "" : "s"}` : "Rule added");
+    }
     setKeyword("");
     setCategoryId("");
-    toast.success("Rule added");
     qc.invalidateQueries({ queryKey: ["category-rules"] });
     qc.invalidateQueries({ queryKey: ["import-refs"] });
+    qc.invalidateQueries({ queryKey: ["transactions"] });
   }
+
 
   async function removeRule(id: string) {
     const { error } = await supabase.from("category_rules").delete().eq("id", id);
