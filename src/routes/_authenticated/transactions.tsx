@@ -851,7 +851,13 @@ function BulkEditDialog({ accounts, categories, ids, onSaved }: {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (ids.length === 0) return;
-    const patch: Record<string, unknown> = {};
+    const patch: {
+      category_id?: string | null;
+      account_id?: string;
+      occurred_on?: string;
+      type?: "income" | "expense";
+      notes?: string | null;
+    } = {};
     if (changeCategory) patch.category_id = categoryId || null;
     if (changeAccount) patch.account_id = accountId;
     if (changeDate) patch.occurred_on = date;
