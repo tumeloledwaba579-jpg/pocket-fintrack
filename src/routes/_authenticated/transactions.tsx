@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,13 +10,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { formatDate, type Account, type Category, type Tx } from "@/lib/finance";
-import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet, ArrowRightLeft, Inbox, SearchX } from "lucide-react";
+import { Plus, Trash2, Pencil, Download, Repeat, RefreshCw, Wallet, ArrowRightLeft, Inbox, SearchX, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserCurrency } from "@/hooks/use-currency";
 import { Badge } from "@/components/ui/badge";
-import { advance, postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
+import { postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { EmptyState } from "@/components/empty-state";
 import { ChipRowSkeleton, PageHeaderSkeleton, TableSkeleton } from "@/components/page-skeletons";
@@ -80,11 +81,15 @@ function TransactionsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const [open, setOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [recurringOpen, setRecurringOpen] = useState(false);
+  const [editingRecurring, setEditingRecurring] = useState<Recurring | null>(null);
   const [editing, setEditing] = useState<Tx | null>(null);
   const [filterType, setFilterType] = useState<"all" | "income" | "expense" | "transfer">("all");
   const [searchText, setSearchText] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
   const accountFilter = search.account ?? "all";
   const setAccountFilter = (val: string) =>
     navigate({ search: (prev: SearchParams) => ({ ...prev, account: val === "all" ? undefined : val }), replace: true });
@@ -107,7 +112,42 @@ function TransactionsPage() {
     });
   }, [data, filterType, accountFilter, searchText, fromDate, toDate]);
 
+  // Clear selection when filters change or data reloads
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filterType, accountFilter, searchText, fromDate, toDate]);
 
+  const selectableFiltered = filtered.filter(t => !t.transfer_group_id);
+  const allFilteredSelected = selectableFiltered.length > 0 && selectableFiltered.every(t => selectedIds.has(t.id));
+
+  function toggleOne(id: string) {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAllFiltered() {
+    if (allFilteredSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(selectableFiltered.map(t => t.id)));
+    }
+  }
+
+  async function bulkDelete() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (!confirm(`Delete ${ids.length} transaction${ids.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
+    const { error } = await supabase.from("transactions").delete().in("id", ids);
+    if (error) return toast.error(error.message);
+    toast.success(`Deleted ${ids.length} transaction${ids.length === 1 ? "" : "s"}`);
+    setSelectedIds(new Set());
+    qc.invalidateQueries({ queryKey: ["transactions-page"] });
+    qc.invalidateQueries({ queryKey: ["dashboard"] });
+    qc.invalidateQueries({ queryKey: ["budget-goal-alerts"] });
+  }
 
   async function remove(tx: Tx) {
     if (tx.transfer_group_id) {
@@ -207,6 +247,12 @@ function TransactionsPage() {
     qc.invalidateQueries({ queryKey: ["dashboard"] });
   };
 
+  const closeRecurring = () => {
+    setRecurringOpen(false);
+    setEditingRecurring(null);
+    qc.invalidateQueries({ queryKey: ["transactions-page"] });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -214,7 +260,7 @@ function TransactionsPage() {
           <h1 className="font-serif text-3xl font-semibold">Transactions</h1>
           <p className="text-sm text-muted-foreground">{filtered.length} of {data.transactions.length}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {dueCount > 0 && (
             <Button variant="outline" onClick={runDueRecurring}>
               <RefreshCw className="mr-2 h-4 w-4" /> Post {dueCount} due
@@ -236,6 +282,21 @@ function TransactionsPage() {
                   userId={user?.id}
                   defaultFromAccountId={accountFilter !== "all" ? accountFilter : undefined}
                   onSaved={() => { setTransferOpen(false); closeAll(); }}
+                />
+              </Dialog>
+              <Dialog open={recurringOpen} onOpenChange={o => { setRecurringOpen(o); if (!o) setEditingRecurring(null); }}>
+                <DialogTrigger asChild>
+                  <Button variant="outline">
+                    <Repeat className="mr-2 h-4 w-4" /> New recurring
+                  </Button>
+                </DialogTrigger>
+                <RecurringDialog
+                  accounts={data.accounts}
+                  categories={data.categories}
+                  userId={user?.id}
+                  existing={editingRecurring ?? undefined}
+                  defaultAccountId={accountFilter !== "all" ? accountFilter : undefined}
+                  onSaved={closeRecurring}
                 />
               </Dialog>
               <Dialog open={open} onOpenChange={setOpen}>
@@ -337,6 +398,23 @@ function TransactionsPage() {
         </CardContent>
       </Card>
 
+      {selectedIds.size > 0 && (
+        <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/40 bg-primary/10 px-3 py-2 shadow-sm backdrop-blur">
+          <div className="text-sm font-medium">{selectedIds.size} selected</div>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}>
+              <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
+            </Button>
+            <Button size="sm" variant="destructive" onClick={bulkDelete}>
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
+              <X className="mr-1.5 h-3.5 w-3.5" /> Clear
+            </Button>
+          </div>
+        </div>
+      )}
+
       <Card>
         <CardHeader><CardTitle className="font-serif">All transactions</CardTitle></CardHeader>
         <CardContent className="p-0">
@@ -359,6 +437,14 @@ function TransactionsPage() {
               <table className="w-full text-sm">
                 <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                   <tr>
+                    <th className="w-10 px-4 py-3">
+                      <Checkbox
+                        checked={allFilteredSelected}
+                        onCheckedChange={toggleAllFiltered}
+                        disabled={selectableFiltered.length === 0}
+                        aria-label="Select all"
+                      />
+                    </th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Description</th>
                     <th className="px-4 py-3">Category</th>
@@ -369,7 +455,15 @@ function TransactionsPage() {
                 </thead>
                 <tbody>
                   {filtered.map(t => (
-                    <tr key={t.id} className="border-b border-border last:border-0 hover:bg-muted/30">
+                    <tr key={t.id} className={`border-b border-border last:border-0 hover:bg-muted/30 ${selectedIds.has(t.id) ? "bg-primary/5" : ""}`}>
+                      <td className="px-4 py-3">
+                        <Checkbox
+                          checked={selectedIds.has(t.id)}
+                          onCheckedChange={() => toggleOne(t.id)}
+                          disabled={!!t.transfer_group_id}
+                          aria-label={`Select ${t.description}`}
+                        />
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(t.occurred_on)}</td>
                       <td className="px-4 py-3 font-medium">
                         <span className="inline-flex items-center gap-2">
@@ -431,6 +525,9 @@ function TransactionsPage() {
                       {r.type === "income" ? "+" : "−"}{format(Number(r.amount))}
                     </span>
                     <Switch checked={r.active} onCheckedChange={() => toggleRecurring(r)} />
+                    <Button variant="ghost" size="sm" onClick={() => { setEditingRecurring(r); setRecurringOpen(true); }}>
+                      <Pencil className="h-4 w-4 text-muted-foreground" />
+                    </Button>
                     <Button variant="ghost" size="sm" onClick={() => deleteRecurring(r.id)}>
                       <Trash2 className="h-4 w-4 text-muted-foreground" />
                     </Button>
@@ -454,6 +551,21 @@ function TransactionsPage() {
           />
         )}
       </Dialog>
+
+      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+        <BulkEditDialog
+          accounts={data.accounts}
+          categories={data.categories}
+          ids={Array.from(selectedIds)}
+          onSaved={() => {
+            setBulkOpen(false);
+            setSelectedIds(new Set());
+            qc.invalidateQueries({ queryKey: ["transactions-page"] });
+            qc.invalidateQueries({ queryKey: ["dashboard"] });
+            qc.invalidateQueries({ queryKey: ["budget-goal-alerts"] });
+          }}
+        />
+      </Dialog>
     </div>
   );
 }
@@ -471,15 +583,9 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [saving, setSaving] = useState(false);
 
-  // Recurring options (only when creating new)
-  const [isRecurring, setIsRecurring] = useState(false);
-  const [frequency, setFrequency] = useState<Frequency>("monthly");
-
   const filteredCats = categories.filter(c => c.kind === type);
   const isEdit = !!existing;
 
-  // Smart category suggestion: when creating a new transaction, auto-fill the
-  // category as the user types (only if the user hasn't manually picked one).
   function suggestCategory(desc: string, t: "income" | "expense") {
     if (isEdit) return;
     if (categoryId && !categoryAuto) return;
@@ -513,28 +619,9 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
     const { error } = isEdit
       ? await supabase.from("transactions").update(payload).eq("id", existing!.id)
       : await supabase.from("transactions").insert({ ...payload, user_id: userId });
-    if (error) { setSaving(false); return toast.error(error.message); }
-
-
-    if (!isEdit && isRecurring) {
-      const nextDate = advance(date, frequency);
-      const { error: rErr } = await supabase.from("recurring_transactions").insert({
-        user_id: userId,
-        account_id: accountId,
-        category_id: categoryId || null,
-        amount: Number(amount),
-        type,
-        description,
-        notes: notes || null,
-        frequency,
-        next_occurrence: nextDate,
-        active: true,
-      });
-      if (rErr) { setSaving(false); return toast.error(`Saved, but recurring failed: ${rErr.message}`); }
-    }
-
     setSaving(false);
-    toast.success(isEdit ? "Transaction updated" : isRecurring ? "Transaction added & scheduled" : "Transaction added");
+    if (error) return toast.error(error.message);
+    toast.success(isEdit ? "Transaction updated" : "Transaction added");
     onSaved();
   }
 
@@ -608,38 +695,247 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
           <Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} />
         </div>
 
-        {!isEdit && (
-          <div className="rounded-md border border-border bg-muted/30 p-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Repeat className="h-4 w-4 text-muted-foreground" />
-                <Label htmlFor="recurring" className="cursor-pointer">Make this recurring</Label>
-              </div>
-              <Switch id="recurring" checked={isRecurring} onCheckedChange={setIsRecurring} />
-            </div>
-            {isRecurring && (
-              <div className="mt-3 space-y-2">
-                <Label className="text-xs">Repeat every</Label>
-                <Select value={frequency} onValueChange={v => setFrequency(v as Frequency)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="daily">Day</SelectItem>
-                    <SelectItem value="weekly">Week</SelectItem>
-                    <SelectItem value="monthly">Month</SelectItem>
-                    <SelectItem value="yearly">Year</SelectItem>
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">A schedule will be created. Use “Post due” on this page to generate future entries.</p>
-              </div>
-            )}
-          </div>
-        )}
-
         <DialogFooter>
           <Button type="submit" disabled={saving}>{isEdit ? "Save changes" : "Save transaction"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
+  );
+}
+
+function RecurringDialog({ accounts, categories, userId, existing, defaultAccountId, onSaved }: {
+  accounts: Account[]; categories: Category[]; userId?: string; existing?: Recurring; defaultAccountId?: string; onSaved: () => void;
+}) {
+  const [type, setType] = useState<"expense" | "income">(existing?.type ?? "expense");
+  const [amount, setAmount] = useState(existing ? String(existing.amount) : "");
+  const [description, setDescription] = useState(existing?.description ?? "");
+  const [nextDate, setNextDate] = useState(existing?.next_occurrence ?? new Date().toISOString().slice(0, 10));
+  const [accountId, setAccountId] = useState<string>(existing?.account_id ?? defaultAccountId ?? accounts[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState<string>(existing?.category_id ?? "");
+  const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [frequency, setFrequency] = useState<Frequency>(existing?.frequency ?? "monthly");
+  const [active, setActive] = useState(existing?.active ?? true);
+  const [saving, setSaving] = useState(false);
+
+  const filteredCats = categories.filter(c => c.kind === type);
+  const isEdit = !!existing;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userId) return;
+    if (!accountId) return toast.error("Choose an account.");
+    setSaving(true);
+    const payload = {
+      account_id: accountId,
+      category_id: categoryId || null,
+      amount: Number(amount),
+      type,
+      description,
+      notes: notes || null,
+      frequency,
+      next_occurrence: nextDate,
+      active,
+    };
+    const { error } = isEdit
+      ? await supabase.from("recurring_transactions").update(payload).eq("id", existing!.id)
+      : await supabase.from("recurring_transactions").insert({ ...payload, user_id: userId });
+    setSaving(false);
+    if (error) return toast.error(error.message);
+    toast.success(isEdit ? "Schedule updated" : "Recurring schedule created");
+    onSaved();
+  }
+
+  return (
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle className="font-serif">{isEdit ? "Edit recurring schedule" : "New recurring schedule"}</DialogTitle>
+      </DialogHeader>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>Type</Label>
+            <Select value={type} onValueChange={v => { setType(v as "income" | "expense"); setCategoryId(""); }}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="expense">Expense</SelectItem>
+                <SelectItem value="income">Income</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Amount</Label>
+            <Input type="number" step="0.01" min="0" required value={amount} onChange={e => setAmount(e.target.value)} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label>Description</Label>
+          <Input required value={description} onChange={e => setDescription(e.target.value)} placeholder="Rent, salary, subscription…" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>Frequency</Label>
+            <Select value={frequency} onValueChange={v => setFrequency(v as Frequency)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="daily">Daily</SelectItem>
+                <SelectItem value="weekly">Weekly</SelectItem>
+                <SelectItem value="monthly">Monthly</SelectItem>
+                <SelectItem value="yearly">Yearly</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Next occurrence</Label>
+            <Input type="date" required value={nextDate} onChange={e => setNextDate(e.target.value)} />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>Account <span className="text-destructive">*</span></Label>
+            <Select value={accountId} onValueChange={setAccountId}>
+              <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+              <SelectContent>
+                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Category</Label>
+            <Select value={categoryId} onValueChange={setCategoryId}>
+              <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+              <SelectContent>
+                {filteredCats.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label>Notes</Label>
+          <Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} />
+        </div>
+        <div className="flex items-center justify-between rounded-md border border-border bg-muted/30 p-3">
+          <div>
+            <Label htmlFor="active" className="cursor-pointer">Active</Label>
+            <p className="text-xs text-muted-foreground">Inactive schedules stop posting new transactions.</p>
+          </div>
+          <Switch id="active" checked={active} onCheckedChange={setActive} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          New transactions post automatically when the next occurrence is due — or click "Post due" on this page.
+        </p>
+        <DialogFooter>
+          <Button type="submit" disabled={saving}>{isEdit ? "Save changes" : "Create schedule"}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+function BulkEditDialog({ accounts, categories, ids, onSaved }: {
+  accounts: Account[]; categories: Category[]; ids: string[]; onSaved: () => void;
+}) {
+  const [changeCategory, setChangeCategory] = useState(false);
+  const [changeAccount, setChangeAccount] = useState(false);
+  const [changeDate, setChangeDate] = useState(false);
+  const [changeType, setChangeType] = useState(false);
+  const [changeNotes, setChangeNotes] = useState(false);
+  const [categoryId, setCategoryId] = useState<string>("");
+  const [accountId, setAccountId] = useState<string>("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [type, setType] = useState<"income" | "expense">("expense");
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const catsForType = categories.filter(c => !changeType || c.kind === type);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (ids.length === 0) return;
+    const patch: {
+      category_id?: string | null;
+      account_id?: string;
+      occurred_on?: string;
+      type?: "income" | "expense";
+      notes?: string | null;
+    } = {};
+    if (changeCategory) patch.category_id = categoryId || null;
+    if (changeAccount) patch.account_id = accountId;
+    if (changeDate) patch.occurred_on = date;
+    if (changeType) patch.type = type;
+    if (changeNotes) patch.notes = notes || null;
+    if (Object.keys(patch).length === 0) return toast.error("Toggle at least one field to change.");
+    setSaving(true);
+    const { error } = await supabase.from("transactions").update(patch).in("id", ids);
+    setSaving(false);
+    if (error) return toast.error(error.message);
+    toast.success(`Updated ${ids.length} transaction${ids.length === 1 ? "" : "s"}`);
+    onSaved();
+  }
+
+  return (
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle className="font-serif">Edit {ids.length} transaction{ids.length === 1 ? "" : "s"}</DialogTitle>
+      </DialogHeader>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-xs text-muted-foreground">Toggle the fields you want to change. Untouched fields are left as-is.</p>
+
+        <BulkField label="Category" enabled={changeCategory} onToggle={setChangeCategory}>
+          <Select value={categoryId} onValueChange={setCategoryId}>
+            <SelectTrigger><SelectValue placeholder="Select category (or leave empty to clear)…" /></SelectTrigger>
+            <SelectContent>
+              {catsForType.map(c => <SelectItem key={c.id} value={c.id}>{c.name} · {c.kind}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </BulkField>
+
+        <BulkField label="Account" enabled={changeAccount} onToggle={setChangeAccount}>
+          <Select value={accountId} onValueChange={setAccountId}>
+            <SelectTrigger><SelectValue placeholder="Select account…" /></SelectTrigger>
+            <SelectContent>
+              {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </BulkField>
+
+        <BulkField label="Date" enabled={changeDate} onToggle={setChangeDate}>
+          <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
+        </BulkField>
+
+        <BulkField label="Type" enabled={changeType} onToggle={setChangeType}>
+          <Select value={type} onValueChange={v => setType(v as "income" | "expense")}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="expense">Expense</SelectItem>
+              <SelectItem value="income">Income</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="mt-1 text-xs text-muted-foreground">Changing type may leave categories mismatched — review after.</p>
+        </BulkField>
+
+        <BulkField label="Notes (replace)" enabled={changeNotes} onToggle={setChangeNotes}>
+          <Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Leave blank to clear notes" />
+        </BulkField>
+
+        <DialogFooter>
+          <Button type="submit" disabled={saving}>Apply to {ids.length}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+function BulkField({ label, enabled, onToggle, children }: {
+  label: string; enabled: boolean; onToggle: (v: boolean) => void; children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-md border border-border p-3">
+      <div className="mb-2 flex items-center justify-between">
+        <Label className="cursor-pointer" onClick={() => onToggle(!enabled)}>{label}</Label>
+        <Switch checked={enabled} onCheckedChange={onToggle} />
+      </div>
+      {enabled && <div>{children}</div>}
+    </div>
   );
 }
 
