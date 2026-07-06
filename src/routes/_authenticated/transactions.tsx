@@ -480,6 +480,15 @@ function TransactionsPage() {
                         {t.type === "income" ? "+" : "−"}{format(Number(t.amount))}
                       </td>
                       <td className="px-4 py-3 text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => { setRecurringFromTx(t); setEditingRecurring(null); setRecurringOpen(true); }}
+                          disabled={!!t.transfer_group_id}
+                          title="Make recurring"
+                        >
+                          <Repeat className="h-4 w-4 text-muted-foreground" />
+                        </Button>
                         <Button variant="ghost" size="sm" onClick={() => setEditing(t)} disabled={!!t.transfer_group_id}>
                           <Pencil className="h-4 w-4 text-muted-foreground" />
                         </Button>
