@@ -710,16 +710,16 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
   );
 }
 
-function RecurringDialog({ accounts, categories, userId, existing, defaultAccountId, onSaved }: {
-  accounts: Account[]; categories: Category[]; userId?: string; existing?: Recurring; defaultAccountId?: string; onSaved: () => void;
+function RecurringDialog({ accounts, categories, userId, existing, prefill, defaultAccountId, onSaved }: {
+  accounts: Account[]; categories: Category[]; userId?: string; existing?: Recurring; prefill?: Tx; defaultAccountId?: string; onSaved: () => void;
 }) {
-  const [type, setType] = useState<"expense" | "income">(existing?.type ?? "expense");
-  const [amount, setAmount] = useState(existing ? String(existing.amount) : "");
-  const [description, setDescription] = useState(existing?.description ?? "");
+  const [type, setType] = useState<"expense" | "income">(existing?.type ?? prefill?.type ?? "expense");
+  const [amount, setAmount] = useState(existing ? String(existing.amount) : prefill ? String(prefill.amount) : "");
+  const [description, setDescription] = useState(existing?.description ?? prefill?.description ?? "");
   const [nextDate, setNextDate] = useState(existing?.next_occurrence ?? new Date().toISOString().slice(0, 10));
-  const [accountId, setAccountId] = useState<string>(existing?.account_id ?? defaultAccountId ?? accounts[0]?.id ?? "");
-  const [categoryId, setCategoryId] = useState<string>(existing?.category_id ?? "");
-  const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [accountId, setAccountId] = useState<string>(existing?.account_id ?? prefill?.account_id ?? defaultAccountId ?? accounts[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState<string>(existing?.category_id ?? prefill?.category_id ?? "");
+  const [notes, setNotes] = useState(existing?.notes ?? prefill?.notes ?? "");
   const [frequency, setFrequency] = useState<Frequency>(existing?.frequency ?? "monthly");
   const [active, setActive] = useState(existing?.active ?? true);
   const [saving, setSaving] = useState(false);
