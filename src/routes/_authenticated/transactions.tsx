@@ -286,17 +286,13 @@ function TransactionsPage() {
                   onSaved={() => { setTransferOpen(false); closeAll(); }}
                 />
               </Dialog>
-              <Dialog open={recurringOpen} onOpenChange={o => { setRecurringOpen(o); if (!o) setEditingRecurring(null); }}>
-                <DialogTrigger asChild>
-                  <Button variant="outline">
-                    <Repeat className="mr-2 h-4 w-4" /> New recurring
-                  </Button>
-                </DialogTrigger>
+              <Dialog open={recurringOpen} onOpenChange={o => { setRecurringOpen(o); if (!o) { setEditingRecurring(null); setRecurringFromTx(null); } }}>
                 <RecurringDialog
                   accounts={data.accounts}
                   categories={data.categories}
                   userId={user?.id}
                   existing={editingRecurring ?? undefined}
+                  prefill={recurringFromTx ?? undefined}
                   defaultAccountId={accountFilter !== "all" ? accountFilter : undefined}
                   onSaved={closeRecurring}
                 />
