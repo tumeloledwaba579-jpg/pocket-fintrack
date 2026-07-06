@@ -83,6 +83,7 @@ function TransactionsPage() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [editingRecurring, setEditingRecurring] = useState<Recurring | null>(null);
+  const [recurringFromTx, setRecurringFromTx] = useState<Tx | null>(null);
   const [editing, setEditing] = useState<Tx | null>(null);
   const [filterType, setFilterType] = useState<"all" | "income" | "expense" | "transfer">("all");
   const [searchText, setSearchText] = useState("");
@@ -250,6 +251,7 @@ function TransactionsPage() {
   const closeRecurring = () => {
     setRecurringOpen(false);
     setEditingRecurring(null);
+    setRecurringFromTx(null);
     qc.invalidateQueries({ queryKey: ["transactions-page"] });
   };
 
@@ -284,17 +286,13 @@ function TransactionsPage() {
                   onSaved={() => { setTransferOpen(false); closeAll(); }}
                 />
               </Dialog>
-              <Dialog open={recurringOpen} onOpenChange={o => { setRecurringOpen(o); if (!o) setEditingRecurring(null); }}>
-                <DialogTrigger asChild>
-                  <Button variant="outline">
-                    <Repeat className="mr-2 h-4 w-4" /> New recurring
-                  </Button>
-                </DialogTrigger>
+              <Dialog open={recurringOpen} onOpenChange={o => { setRecurringOpen(o); if (!o) { setEditingRecurring(null); setRecurringFromTx(null); } }}>
                 <RecurringDialog
                   accounts={data.accounts}
                   categories={data.categories}
                   userId={user?.id}
                   existing={editingRecurring ?? undefined}
+                  prefill={recurringFromTx ?? undefined}
                   defaultAccountId={accountFilter !== "all" ? accountFilter : undefined}
                   onSaved={closeRecurring}
                 />
@@ -482,6 +480,15 @@ function TransactionsPage() {
                         {t.type === "income" ? "+" : "−"}{format(Number(t.amount))}
                       </td>
                       <td className="px-4 py-3 text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => { setRecurringFromTx(t); setEditingRecurring(null); setRecurringOpen(true); }}
+                          disabled={!!t.transfer_group_id}
+                          title="Make recurring"
+                        >
+                          <Repeat className="h-4 w-4 text-muted-foreground" />
+                        </Button>
                         <Button variant="ghost" size="sm" onClick={() => setEditing(t)} disabled={!!t.transfer_group_id}>
                           <Pencil className="h-4 w-4 text-muted-foreground" />
                         </Button>
@@ -703,16 +710,16 @@ function TransactionDialog({ accounts, categories, rules, userId, existing, defa
   );
 }
 
-function RecurringDialog({ accounts, categories, userId, existing, defaultAccountId, onSaved }: {
-  accounts: Account[]; categories: Category[]; userId?: string; existing?: Recurring; defaultAccountId?: string; onSaved: () => void;
+function RecurringDialog({ accounts, categories, userId, existing, prefill, defaultAccountId, onSaved }: {
+  accounts: Account[]; categories: Category[]; userId?: string; existing?: Recurring; prefill?: Tx; defaultAccountId?: string; onSaved: () => void;
 }) {
-  const [type, setType] = useState<"expense" | "income">(existing?.type ?? "expense");
-  const [amount, setAmount] = useState(existing ? String(existing.amount) : "");
-  const [description, setDescription] = useState(existing?.description ?? "");
+  const [type, setType] = useState<"expense" | "income">(existing?.type ?? prefill?.type ?? "expense");
+  const [amount, setAmount] = useState(existing ? String(existing.amount) : prefill ? String(prefill.amount) : "");
+  const [description, setDescription] = useState(existing?.description ?? prefill?.description ?? "");
   const [nextDate, setNextDate] = useState(existing?.next_occurrence ?? new Date().toISOString().slice(0, 10));
-  const [accountId, setAccountId] = useState<string>(existing?.account_id ?? defaultAccountId ?? accounts[0]?.id ?? "");
-  const [categoryId, setCategoryId] = useState<string>(existing?.category_id ?? "");
-  const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [accountId, setAccountId] = useState<string>(existing?.account_id ?? prefill?.account_id ?? defaultAccountId ?? accounts[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState<string>(existing?.category_id ?? prefill?.category_id ?? "");
+  const [notes, setNotes] = useState(existing?.notes ?? prefill?.notes ?? "");
   const [frequency, setFrequency] = useState<Frequency>(existing?.frequency ?? "monthly");
   const [active, setActive] = useState(existing?.active ?? true);
   const [saving, setSaving] = useState(false);
