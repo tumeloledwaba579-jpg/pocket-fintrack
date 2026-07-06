@@ -251,6 +251,7 @@ function TransactionsPage() {
   const closeRecurring = () => {
     setRecurringOpen(false);
     setEditingRecurring(null);
+    setRecurringFromTx(null);
     qc.invalidateQueries({ queryKey: ["transactions-page"] });
   };
 
