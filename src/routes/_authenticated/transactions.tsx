@@ -83,6 +83,7 @@ function TransactionsPage() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [editingRecurring, setEditingRecurring] = useState<Recurring | null>(null);
+  const [recurringFromTx, setRecurringFromTx] = useState<Tx | null>(null);
   const [editing, setEditing] = useState<Tx | null>(null);
   const [filterType, setFilterType] = useState<"all" | "income" | "expense" | "transfer">("all");
   const [searchText, setSearchText] = useState("");
