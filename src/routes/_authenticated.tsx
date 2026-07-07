@@ -56,6 +56,7 @@ function AuthedLayout() {
               <Link
                 key={to}
                 to={to}
+                data-tour={to.slice(1)}
                 className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition ${
                   active
                     ? "bg-sidebar-accent text-sidebar-accent-foreground"
@@ -97,6 +98,7 @@ function AuthedLayout() {
               <Link
                 key={to}
                 to={to}
+                data-tour={to.slice(1)}
                 className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-xs font-medium ${
                   active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
                 }`}
@@ -110,6 +112,7 @@ function AuthedLayout() {
           <Outlet />
         </main>
       </div>
+      <OnboardingTour open={shouldShow} onClose={() => complete()} />
     </div>
   );
 }
