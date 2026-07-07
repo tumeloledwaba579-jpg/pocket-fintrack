@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { toast } from "sonner";
+import { OnboardingTour } from "@/components/onboarding/tour";
+import { useOnboarding } from "@/hooks/use-onboarding";
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async () => {
@@ -32,6 +34,7 @@ function AuthedLayout() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: s => s.location.pathname });
+  const { shouldShow, complete } = useOnboarding();
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -53,6 +56,7 @@ function AuthedLayout() {
               <Link
                 key={to}
                 to={to}
+                data-tour={to.slice(1)}
                 className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition ${
                   active
                     ? "bg-sidebar-accent text-sidebar-accent-foreground"
@@ -94,6 +98,7 @@ function AuthedLayout() {
               <Link
                 key={to}
                 to={to}
+                data-tour={to.slice(1)}
                 className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-xs font-medium ${
                   active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
                 }`}
@@ -107,6 +112,7 @@ function AuthedLayout() {
           <Outlet />
         </main>
       </div>
+      <OnboardingTour open={shouldShow} onClose={() => complete()} />
     </div>
   );
 }

@@ -1,44 +1,51 @@
-## Goal
-Two upgrades to the Transactions page:
-1. First-class recurring transactions (create/edit standalone, not only as a side-effect of a new transaction).
-2. Bulk selection with mass edit and mass delete.
+## First-time user tutorial
 
-## 1. Recurring transactions
+Add a guided walkthrough that shows the first time a new user signs in, teaching the core flows of Smart Money.
 
-The `recurring_transactions` table, the auto-post logic, and the read-only schedules card already exist. What's missing is a way to add/edit a schedule directly.
+### Format
 
-- Add a **"New recurring"** button next to *New transaction* (icon: Repeat).
-- New `RecurringDialog` (reused for create + edit): fields = description, type, amount, account, category, frequency (daily/weekly/monthly/yearly), start / next occurrence, notes, active.
-  - On create: insert into `recurring_transactions` with `next_occurrence = start date`.
-  - On edit: update the row.
-- In the existing "Recurring schedules" card, add an edit (pencil) button per row that opens the dialog with the row prefilled.
-- Remove the "Make this recurring" toggle inside the New-transaction dialog to avoid two ways to do the same thing (simpler mental model; recurring lives in its own flow).
-- Keep the existing "Post N due" button and auto-post-on-dashboard behavior untouched.
+A lightweight in-app product tour overlaid on the real dashboard — not a separate marketing page. Uses a spotlight/tooltip pattern (custom-built, no extra library) with:
+- Dimmed backdrop
+- Highlighted target element with a rounded outline
+- Floating tooltip card: step title, short description, "Back / Next / Skip" controls, step counter (e.g. "2 of 6")
 
-## 2. Mass edit / delete
+### Steps (on the Dashboard)
 
-- Add a leftmost checkbox column in the transactions table + a header checkbox (select all filtered).
-- Track `selectedIds: Set<string>` in component state; clear when filters change.
-- When ≥1 row is selected, show a sticky action bar above the table:
-  - `N selected` label
-  - **Edit** button → opens `BulkEditDialog`
-  - **Delete** button → confirm, then delete
-  - **Clear selection**
-- `BulkEditDialog` fields (each with a "change" toggle so untouched fields are left alone):
-  - Category (from all categories, filtered by matching type when possible)
-  - Account
-  - Date
-  - Type (income/expense) — with warning that this may affect categories
-  - Notes (replace)
-  Only fields the user opts to change are included in the `.update()`; applied via a single `.update(patch).in("id", ids)` call.
-- Bulk delete: `.delete().in("id", ids)`. Transfer rows (with `transfer_group_id`) are excluded from selection (checkbox disabled) to avoid orphaning half a transfer — matches existing single-row edit rule.
-- After either action: toast, invalidate `transactions-page`, `dashboard`, `budget-goal-alerts`, clear selection.
+1. **Welcome** — centered modal, no target. "Welcome to Smart Money — a 30-second tour."
+2. **Accounts** — highlight the "Accounts" sidebar link. "Start by adding your bank, cash, or credit accounts here."
+3. **Transactions** — highlight "Transactions". "Log income and expenses, or import them from a CSV/PDF."
+4. **Recurring & bulk edit** — highlight the transactions link again with a note about the ↻ recurring button and bulk-select toolbar.
+5. **Budgets & Goals** — highlight both links together. "Set monthly limits and savings targets."
+6. **Analytics** — highlight "Analytics". "See spending trends and category breakdowns."
+7. **Settings** — highlight "Settings". "Change your currency, theme, and preferences here."
+8. **Done** — centered modal. "You're all set." Button: "Finish".
 
-## Files to change
-- `src/routes/_authenticated/transactions.tsx` — add checkboxes, selection bar, `BulkEditDialog`, `RecurringDialog`, new-recurring button, edit-schedule button; drop the inline "make recurring" section.
+Mobile: same steps but targets the top mobile nav strip; tooltip renders as a bottom sheet.
 
-No DB migration needed — schema already supports both features.
+### Trigger logic
 
-## Out of scope
-- Editing an already-posted recurring transaction retroactively updates future occurrences only (schedule edit changes the schedule; past posts stay as-is).
-- Skipping / pausing a single occurrence (the existing active toggle already pauses the whole schedule).
+- Store `onboarding_completed_at` on a new `public.profiles` row (created on first sign-in via existing auth flow, or upserted the first time the tutorial component mounts).
+- The `_authenticated/dashboard` route checks the flag on mount; if unset, the tour launches automatically.
+- Mark completed when the user reaches step 8 or clicks Skip.
+- Add a "Replay tutorial" button in Settings so users can re-run it anytime.
+
+### Technical details
+
+New files:
+- `src/components/onboarding/tour.tsx` — the overlay component (backdrop, spotlight, tooltip). Uses `getBoundingClientRect` on target selectors and updates on scroll/resize.
+- `src/components/onboarding/steps.ts` — step definitions (target selector, title, body, placement).
+- `src/hooks/use-onboarding.ts` — reads/writes the completion flag via Supabase, exposes `{ shouldShow, start, complete, skip }`.
+
+DB migration:
+- `public.profiles` table if it doesn't already exist: `id uuid pk references auth.users`, `onboarding_completed_at timestamptz`, standard `updated_at`. RLS: users select/update their own row. GRANTs to `authenticated` and `service_role`. Trigger on `auth.users` insert to create the profile row (via SECURITY DEFINER function in `public`).
+- If a `profiles` table already exists, just add the `onboarding_completed_at` column.
+
+Sidebar links get stable `data-tour="accounts"` etc. attributes so the tour can target them without brittle CSS selectors.
+
+Settings page: new "Replay tutorial" button that clears the flag and navigates to `/dashboard`.
+
+### Out of scope
+
+- No video, no external tour library (react-joyride etc.).
+- No per-page micro-tours beyond the single dashboard-based walkthrough.
+- No A/B variants or analytics events.

@@ -10,6 +10,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { CURRENCIES } from "@/lib/finance";
+import { useOnboarding } from "@/hooks/use-onboarding";
+import { useNavigate } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   component: SettingsPage,
@@ -18,6 +20,8 @@ export const Route = createFileRoute("/_authenticated/settings")({
 function SettingsPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const { replay } = useOnboarding();
+  const navigate = useNavigate();
 
   const { data: profile, isLoading } = useQuery({
     queryKey: ["profile", user?.id],
@@ -148,6 +152,24 @@ function SettingsPage() {
             disabled={changePassword.isPending || !newPassword || !confirmPassword}
           >
             {changePassword.isPending ? "Updating…" : "Update password"}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="font-serif">Tutorial</CardTitle>
+          <CardDescription>Replay the first-time walkthrough on the dashboard.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            variant="outline"
+            onClick={async () => {
+              await replay();
+              navigate({ to: "/dashboard" });
+            }}
+          >
+            Replay tutorial
           </Button>
         </CardContent>
       </Card>
