@@ -20,6 +20,11 @@ export const TOUR_STEPS: TourStep[] = [
     body: "Record income and expenses here. Use the ↻ button on any row to make it recurring, and the checkboxes to edit or delete in bulk.",
   },
   {
+    target: "quick-add",
+    title: "Quick add anywhere",
+    body: "Tap the + button (or press N) from any page to log a transaction in seconds — amount, description, done.",
+  },
+  {
     target: "import",
     title: "Import from a file",
     body: "Bring in existing history from a CSV or PDF bank statement — categories are auto-suggested.",
