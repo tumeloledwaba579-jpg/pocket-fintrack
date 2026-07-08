@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { toast } from "sonner";
 import { OnboardingTour } from "@/components/onboarding/tour";
+import { QuickAddTransaction } from "@/components/quick-add-transaction";
 import { useOnboarding } from "@/hooks/use-onboarding";
 
 export const Route = createFileRoute("/_authenticated")({
