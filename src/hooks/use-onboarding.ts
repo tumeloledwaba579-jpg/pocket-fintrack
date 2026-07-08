@@ -38,12 +38,12 @@ export function useOnboarding() {
   }, [user]);
 
   const replay = useCallback(async () => {
+    setShouldShow(true);
     if (!user) return;
-    await supabase
+    void supabase
       .from("profiles")
       .update({ onboarding_completed_at: null })
       .eq("id", user.id);
-    setShouldShow(true);
   }, [user]);
 
   return { shouldShow, checked, complete, replay };
