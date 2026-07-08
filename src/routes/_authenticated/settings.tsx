@@ -164,8 +164,8 @@ function SettingsPage() {
         <CardContent>
           <Button
             variant="outline"
-            onClick={async () => {
-              await replay();
+            onClick={() => {
+              void replay();
               navigate({ to: "/dashboard" });
             }}
           >
