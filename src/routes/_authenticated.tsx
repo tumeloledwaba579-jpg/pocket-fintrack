@@ -113,6 +113,7 @@ function AuthedLayout() {
           <Outlet />
         </main>
       </div>
+      <QuickAddTransaction />
       <OnboardingTour open={shouldShow} onClose={() => complete()} />
     </div>
   );
