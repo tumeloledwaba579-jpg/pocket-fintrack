@@ -716,7 +716,7 @@ function RecurringDialog({ accounts, categories, userId, existing, prefill, defa
   const [type, setType] = useState<"expense" | "income">(existing?.type ?? prefill?.type ?? "expense");
   const [amount, setAmount] = useState(existing ? String(existing.amount) : prefill ? String(prefill.amount) : "");
   const [description, setDescription] = useState(existing?.description ?? prefill?.description ?? "");
-  const [nextDate, setNextDate] = useState(existing?.next_occurrence ?? new Date().toISOString().slice(0, 10));
+  const [nextDate, setNextDate] = useState(existing?.next_occurrence ?? prefill?.occurred_on ?? new Date().toISOString().slice(0, 10));
   const [accountId, setAccountId] = useState<string>(existing?.account_id ?? prefill?.account_id ?? defaultAccountId ?? accounts[0]?.id ?? "");
   const [categoryId, setCategoryId] = useState<string>(existing?.category_id ?? prefill?.category_id ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? prefill?.notes ?? "");
