@@ -114,7 +114,7 @@ function AuthedLayout() {
         </main>
       </div>
       <QuickAddTransaction />
-      <OnboardingTour open={shouldShow} onClose={() => complete()} />
+      <OnboardingTour open={checked && shouldShow} onClose={() => complete()} />
     </div>
   );
 }
