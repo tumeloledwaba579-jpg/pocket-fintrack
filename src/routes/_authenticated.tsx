@@ -35,7 +35,7 @@ function AuthedLayout() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: s => s.location.pathname });
-  const { shouldShow, complete } = useOnboarding();
+  const { shouldShow, checked, complete } = useOnboarding();
 
   async function signOut() {
     await supabase.auth.signOut();
