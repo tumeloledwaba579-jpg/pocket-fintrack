@@ -268,7 +268,7 @@ function QuickAddForm({
       <DialogHeader>
         <DialogTitle className="font-serif">Quick add transaction</DialogTitle>
       </DialogHeader>
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="space-y-4" data-quick-add-form="true">
         {/* Type toggle */}
         <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
           {(["expense", "income"] as const).map(t => (
