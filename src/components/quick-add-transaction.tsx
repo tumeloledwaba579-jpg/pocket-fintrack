@@ -63,14 +63,33 @@ export function QuickAddTransaction() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [otherOverlayOpen, setOtherOverlayOpen] = useState(false);
   const [prefillAccount, setPrefillAccount] = useState<string | undefined>(undefined);
   const [prefillType, setPrefillType] = useState<"income" | "expense" | undefined>(undefined);
+
+  // Watch for other Radix overlays (dialogs, popovers, sheets) so we can hide
+  // the FAB when another modal is on screen and avoid a stacked "+" button.
+  useEffect(() => {
+    function refresh() {
+      const overlays = document.querySelectorAll(
+        '[data-radix-portal] [role="dialog"][data-state="open"], [data-radix-portal] [role="alertdialog"][data-state="open"]',
+      );
+      // If our own dialog is open it will be one of the matches — ignore it.
+      const others = Array.from(overlays).filter(el => !el.querySelector('[data-quick-add-form="true"]'));
+      setOtherOverlayOpen(others.length > 0);
+    }
+    refresh();
+    const obs = new MutationObserver(refresh);
+    obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
+    return () => obs.disconnect();
+  }, []);
 
   // Global "N" shortcut
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== "n" && e.key !== "N") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (otherOverlayOpen) return;
       const el = document.activeElement as HTMLElement | null;
       const tag = el?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select" || el?.isContentEditable) return;
@@ -79,7 +98,7 @@ export function QuickAddTransaction() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [otherOverlayOpen]);
 
   function openFresh() {
     const last = readLast();
@@ -92,16 +111,18 @@ export function QuickAddTransaction() {
 
   return (
     <>
-      <Button
-        type="button"
-        onClick={openFresh}
-        aria-label="Quick add transaction (press N)"
-        title="Quick add transaction (N)"
-        data-tour="quick-add"
-        className="fixed bottom-5 right-5 z-40 h-14 w-14 rounded-full p-0 shadow-lg md:bottom-8 md:right-8"
-      >
-        <Plus className="h-6 w-6" />
-      </Button>
+      {!otherOverlayOpen && (
+        <Button
+          type="button"
+          onClick={openFresh}
+          aria-label="Quick add transaction (press N)"
+          title="Quick add transaction (N)"
+          data-tour="quick-add"
+          className="fixed bottom-5 right-5 z-40 h-14 w-14 rounded-full p-0 shadow-lg md:bottom-8 md:right-8"
+        >
+          <Plus className="h-6 w-6" />
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         {open && (
           <QuickAddForm
