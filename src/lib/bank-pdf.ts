@@ -135,7 +135,7 @@ const MONTHS: Record<string, number> = {
 };
 
 // "1 594.00", "990.00Cr", "120.00 Dr"
-const FNB_MONEY = /^-?\d{1,3}(?:[ ,]\d{3})*\.\d{2}\s*(cr|dr)?$/i;
+const FNB_MONEY = /^-?(?:\d{1,3}(?:[ ,]\d{3})+|\d+)\.\d{2}\s*(cr|dr)?$/i;
 const FNB_DATE_INLINE = /^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?$/;
 const FNB_SKIP = /opening balance|closing balance|balance brought forward|statement period|page \d+|total|vat|turnover|accrued bank charges/i;
 
