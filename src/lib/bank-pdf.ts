@@ -445,3 +445,83 @@ export function parseCapitecCsvText(text: string): BankRow[] {
   }
   return rows;
 }
+
+// ---------------------------------------------------------------------------
+// FNB CSV / spreadsheet exports
+//
+// Layout varies a little between FNB products, so columns are located by their
+// header names. Amounts are either signed (-990.00) or carry a "Cr"/"Dr"
+// marker; both are handled. The "Accrued Bank Charges" column is ignored.
+// ---------------------------------------------------------------------------
+
+export function looksLikeFnbCsv(text: string): boolean {
+  const head = text.slice(0, 4000).toLowerCase();
+  if (!/\bfnb\b|first national bank|accrued bank charges/.test(head)) return false;
+  return /amount/.test(head) && /balance/.test(head) && /date/.test(head);
+}
+
+function fnbCsvDate(cell: string, years: { byMonth: Record<number, number>; fallback: number }): string | null {
+  const s = cell.trim();
+  let m = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = s.match(/^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{4})$/);
+  if (m) {
+    const mo = MONTHS[m[2].toLowerCase()];
+    if (mo) return `${m[3]}-${String(mo).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  }
+  m = s.match(/^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?$/);
+  if (m) {
+    const mo = MONTHS[m[2].toLowerCase()];
+    if (mo) return `${years.byMonth[mo] ?? years.fallback}-${String(mo).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  }
+  const iso = toIso(s);
+  return iso;
+}
+
+export function parseFnbCsvText(text: string): BankRow[] {
+  const years = fnbYears(text.slice(0, 3000));
+  const lines = text.split(/\r?\n/);
+
+  // Locate the header row and the columns we care about.
+  let dateIdx = -1, descIdx = -1, amtIdx = -1, balIdx = -1, accruedIdx = -1, headerLine = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const cells = csvCells(lines[i]).map((c) => c.toLowerCase());
+    if (!cells.some((c) => /amount/.test(c)) || !cells.some((c) => /balance/.test(c))) continue;
+    cells.forEach((c, idx) => {
+      if (dateIdx < 0 && /date/.test(c)) dateIdx = idx;
+      else if (descIdx < 0 && /descri|detail|narrat|reference/.test(c)) descIdx = idx;
+      if (accruedIdx < 0 && /accrued|charge/.test(c)) accruedIdx = idx;
+      else if (amtIdx < 0 && /amount/.test(c)) amtIdx = idx;
+      else if (balIdx < 0 && /balance/.test(c)) balIdx = idx;
+    });
+    headerLine = i;
+    break;
+  }
+  if (headerLine < 0 || dateIdx < 0 || amtIdx < 0) return [];
+
+  const rows: BankRow[] = [];
+  for (let i = headerLine + 1; i < lines.length; i++) {
+    const raw = lines[i];
+    if (!raw.trim()) continue;
+    const cells = csvCells(raw);
+    if (FNB_SKIP.test(cells.join(" "))) continue;
+    const date = fnbCsvDate(cells[dateIdx] ?? "", years);
+    if (!date) continue;
+    const amtCell = (cells[amtIdx] ?? "").trim();
+    if (!FNB_MONEY.test(amtCell)) continue;
+    const signed = parseMoney(amtCell.replace(/\s*(cr|dr)$/i, ""));
+    if (!isFinite(signed) || signed === 0) continue;
+    const hasMarker = /(cr|dr)$/i.test(amtCell);
+    const credit = hasMarker ? /cr$/i.test(amtCell) : signed > 0;
+    const desc = (descIdx >= 0 ? cells[descIdx] : "").replace(/\s+/g, " ").trim();
+    if (!desc) continue;
+    const balCell = balIdx >= 0 ? (cells[balIdx] ?? "").trim() : "";
+    let balance = 0;
+    if (FNB_MONEY.test(balCell)) {
+      const b = Math.abs(parseMoney(balCell.replace(/\s*(cr|dr)$/i, "")));
+      balance = /dr$/i.test(balCell) ? -b : b;
+    }
+    rows.push({ date, description: desc, amount: Math.abs(signed), type: credit ? "income" : "expense", balance });
+  }
+  return rows;
+}
