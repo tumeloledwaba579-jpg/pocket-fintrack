@@ -172,7 +172,7 @@ function fnbAmount(raw: string): { value: number; credit: boolean } | null {
   const credit = /cr$/i.test(s);
   const num = parseMoney(s.replace(/\s*(cr|dr)$/i, ""));
   if (!isFinite(num)) return null;
-  return { value: Math.abs(num), credit: credit || num > 0 === false ? credit : credit };
+  return { value: Math.abs(num), credit };
 }
 
 type FnbCols = { amount?: number; balance?: number; accrued?: number };
