@@ -159,15 +159,23 @@ function ImportPage() {
     const reader = new FileReader();
     reader.onload = () => {
       const text = String(reader.result ?? "");
-      // Auto-detect Capitec-style statement CSVs and parse them like the PDF
+      // Auto-detect bank statement CSVs and parse them like the PDF
       // (column mapping is fully automatic and the count matches the PDF).
+      if (looksLikeFnbCsv(text)) {
+        const bankRows = parseFnbCsvText(text);
+        if (bankRows.length === 0) return toast.error("No transactions found in this statement");
+        loadBankRows(bankRows);
+        toast.success(`Detected FNB statement — ${bankRows.length} transactions`);
+        return;
+      }
       if (looksLikeCapitecCsv(text)) {
         const bankRows = parseCapitecCsvText(text);
         if (bankRows.length === 0) return toast.error("No transactions found in this statement");
         loadBankRows(bankRows);
-        toast.success(`Detected bank statement — ${bankRows.length} transactions`);
+        toast.success(`Detected Capitec statement — ${bankRows.length} transactions`);
         return;
       }
+
       const parsed = parseCsv(text);
       if (parsed.length === 0) return toast.error("Empty file");
       setRows(parsed);
