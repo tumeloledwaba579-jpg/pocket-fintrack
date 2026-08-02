@@ -499,6 +499,10 @@ export function parseFnbCsvText(text: string): BankRow[] {
   }
   if (headerLine < 0 || dateIdx < 0 || amtIdx < 0) return [];
 
+  // If any amount in the file carries a Cr/Dr marker, the export uses markers
+  // rather than signs — so an unmarked amount is a debit, not a credit.
+  const markerStyle = lines.slice(headerLine + 1).some((l) => /(cr|dr)$/i.test((csvCells(l)[amtIdx] ?? "").trim()));
+
   const rows: BankRow[] = [];
   for (let i = headerLine + 1; i < lines.length; i++) {
     const raw = lines[i];
@@ -512,7 +516,7 @@ export function parseFnbCsvText(text: string): BankRow[] {
     const signed = parseMoney(amtCell.replace(/\s*(cr|dr)$/i, ""));
     if (!isFinite(signed) || signed === 0) continue;
     const hasMarker = /(cr|dr)$/i.test(amtCell);
-    const credit = hasMarker ? /cr$/i.test(amtCell) : signed > 0;
+    const credit = hasMarker ? /cr$/i.test(amtCell) : markerStyle ? false : signed > 0;
     const desc = (descIdx >= 0 ? cells[descIdx] : "").replace(/\s+/g, " ").trim();
     if (!desc) continue;
     const balCell = balIdx >= 0 ? (cells[balIdx] ?? "").trim() : "";
