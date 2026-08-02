@@ -29,7 +29,7 @@ function parseMoney(s: string): number {
   return parseFloat(s.replace(/[ ,]/g, ""));
 }
 
-type Item = { x: number; y: number; str: string };
+export type Item = { x: number; y: number; str: string };
 
 /**
  * Extract positioned text items grouped into visual lines.
@@ -117,15 +117,213 @@ function parseRow(line: Item[]): BankRow | null {
   };
 }
 
-export async function parseBankStatementPdf(file: File): Promise<BankRow[]> {
-  const lines = await extractLines(file);
+// ---------------------------------------------------------------------------
+// FNB statements
+//
+// FNB prints a single "01 Apr" date (the year lives in the statement header),
+// marks credits with a trailing "Cr" instead of a sign, and adds an extra
+// "Accrued Bank Charges" column that must never be mistaken for the amount.
+// Column positions are read from the table header so each money token is
+// assigned to the right column by x coordinate.
+// ---------------------------------------------------------------------------
+
+export type BankKind = "fnb" | "capitec" | "unknown";
+
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
+// "1 594.00", "990.00Cr", "120.00 Dr"
+const FNB_MONEY = /^-?(?:\d{1,3}(?:[ ,]\d{3})+|\d+)\.\d{2}\s*(cr|dr)?$/i;
+const FNB_DATE_INLINE = /^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?$/;
+const FNB_SKIP = /opening balance|closing balance|balance brought forward|statement period|page \d+|total|vat|turnover|accrued bank charges/i;
+
+export function linesToText(lines: Item[][]): string {
+  return lines.map((l) => [...l].sort((a, b) => a.x - b.x).map((i) => i.str).join(" ")).join("\n");
+}
+
+export function detectBank(text: string): BankKind {
+  const t = text.toLowerCase();
+  if (/first national bank|\bfnb\b|accrued bank charges/.test(t)) return "fnb";
+  if (/capitec/.test(t) || (/posting\s*date/.test(t) && /money\s*(in|out)/.test(t))) return "capitec";
+  return "unknown";
+}
+
+/** Statement year(s) from header text, keyed by month number where possible. */
+function fnbYears(text: string): { byMonth: Record<number, number>; fallback: number } {
+  const byMonth: Record<number, number> = {};
+  let fallback = new Date().getFullYear();
+  const re = /\b(\d{1,2}\s+)?([A-Za-z]{3})[a-z]*\.?\s+(\d{4})\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const mo = MONTHS[m[2].toLowerCase()];
+    const yr = parseInt(m[3], 10);
+    if (!mo || yr < 1990 || yr > 2100) continue;
+    byMonth[mo] = yr;
+    fallback = yr;
+  }
+  return { byMonth, fallback };
+}
+
+function fnbAmount(raw: string): { value: number; credit: boolean } | null {
+  const s = raw.trim();
+  if (!FNB_MONEY.test(s)) return null;
+  const credit = /cr$/i.test(s);
+  const num = parseMoney(s.replace(/\s*(cr|dr)$/i, ""));
+  if (!isFinite(num)) return null;
+  return { value: Math.abs(num), credit };
+}
+
+type FnbCols = { amount?: number; balance?: number; accrued?: number };
+
+/** Read the x positions of the Amount / Balance / Accrued columns from the header. */
+function fnbColumns(lines: Item[][]): FnbCols {
+  const cols: FnbCols = {};
+  for (const line of lines) {
+    const sorted = [...line].sort((a, b) => a.x - b.x);
+    const text = sorted.map((i) => i.str).join(" ").toLowerCase();
+    if (!/amount/.test(text) || !/balance/.test(text)) continue;
+    for (const it of sorted) {
+      const s = it.str.toLowerCase();
+      if (s.startsWith("amount") && cols.amount === undefined) cols.amount = it.x;
+      else if (s.startsWith("balance") && cols.balance === undefined) cols.balance = it.x;
+      else if (/accrued|charge/.test(s) && cols.accrued === undefined) cols.accrued = it.x;
+    }
+    if (cols.amount !== undefined && cols.balance !== undefined) return cols;
+  }
+  return cols;
+}
+
+function nearestCol(x: number, cols: FnbCols): keyof FnbCols | null {
+  let best: keyof FnbCols | null = null;
+  let dist = Infinity;
+  (["amount", "balance", "accrued"] as const).forEach((k) => {
+    const cx = cols[k];
+    if (cx === undefined) return;
+    const d = Math.abs(x - cx);
+    if (d < dist) { dist = d; best = k; }
+  });
+  return dist <= 90 ? best : null;
+}
+
+function parseFnbRow(line: Item[], cols: FnbCols, years: { byMonth: Record<number, number>; fallback: number }): BankRow | null {
+  const tokens = [...line].sort((a, b) => a.x - b.x);
+  if (tokens.length < 3) return null;
+  const joined = tokens.map((t) => t.str).join(" ");
+  if (FNB_SKIP.test(joined)) return null;
+
+  // Date: either one "01 Apr" token or two adjacent tokens.
+  let day: number | null = null;
+  let month: number | null = null;
+  let firstDescIdx = 0;
+  const inline = tokens[0].str.match(FNB_DATE_INLINE);
+  if (inline) {
+    day = parseInt(inline[1], 10);
+    month = MONTHS[inline[2].toLowerCase()] ?? null;
+    firstDescIdx = 1;
+  } else if (/^\d{1,2}$/.test(tokens[0].str) && /^[A-Za-z]{3}[a-z]*\.?$/.test(tokens[1]?.str ?? "")) {
+    day = parseInt(tokens[0].str, 10);
+    month = MONTHS[tokens[1].str.slice(0, 3).toLowerCase()] ?? null;
+    firstDescIdx = 2;
+  }
+  if (!day || !month || day < 1 || day > 31) return null;
+  const year = years.byMonth[month] ?? years.fallback;
+  const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+  // Money tokens (merging a detached "Cr"/"Dr" marker into its number).
+  const money: { x: number; raw: string }[] = [];
+  for (let i = firstDescIdx; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (!FNB_MONEY.test(t.str)) continue;
+    const next = tokens[i + 1]?.str ?? "";
+    if (/^(cr|dr)$/i.test(next)) {
+      money.push({ x: t.x, raw: `${t.str}${next}` });
+      i++;
+    } else {
+      money.push({ x: t.x, raw: t.str });
+    }
+  }
+  if (money.length === 0) return null;
+
+  let amountTok: { x: number; raw: string } | undefined;
+  let balanceTok: { x: number; raw: string } | undefined;
+  const haveCols = cols.amount !== undefined && cols.balance !== undefined;
+  if (haveCols) {
+    for (const tok of money) {
+      const col = nearestCol(tok.x, cols);
+      if (col === "amount" && !amountTok) amountTok = tok;
+      else if (col === "balance" && !balanceTok) balanceTok = tok;
+      // "accrued" tokens are deliberately dropped — they're rolled into the
+      // monthly account fee and would double-count bank charges.
+    }
+  }
+  if (!amountTok) {
+    // Fallback: the amount is the money token immediately left of the balance.
+    const candidates = money.filter((m) => !cols.accrued || m.x < cols.accrued - 40);
+    if (candidates.length >= 2) {
+      balanceTok = balanceTok ?? candidates[candidates.length - 1];
+      amountTok = candidates[candidates.length - 2];
+    } else if (candidates.length === 1) {
+      amountTok = candidates[0];
+    }
+  }
+  if (!amountTok) return null;
+
+  const amt = fnbAmount(amountTok.raw);
+  if (!amt || amt.value === 0) return null;
+  const bal = balanceTok ? fnbAmount(balanceTok.raw) : null;
+
+  const desc = tokens
+    .slice(firstDescIdx)
+    .filter((t) => t.x < amountTok!.x - 2 && !FNB_MONEY.test(t.str) && !/^(cr|dr)$/i.test(t.str))
+    .map((t) => t.str)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!desc) return null;
+
+  return {
+    date,
+    description: desc,
+    amount: amt.value,
+    type: amt.credit ? "income" : "expense",
+    balance: bal ? (balanceTok && /dr$/i.test(balanceTok.raw) ? -bal.value : bal.value) : 0,
+  };
+}
+
+export function parseFnbLines(lines: Item[][]): BankRow[] {
+  const text = linesToText(lines);
+  const years = fnbYears(text.slice(0, 3000));
+  const cols = fnbColumns(lines);
   const rows: BankRow[] = [];
   for (const line of lines) {
-    const r = parseRow(line);
+    const r = parseFnbRow(line, cols, years);
     if (r) rows.push(r);
   }
   return rows;
 }
+
+export async function parseBankStatementPdf(file: File): Promise<{ rows: BankRow[]; bank: BankKind }> {
+  const lines = await extractLines(file);
+  const bank = detectBank(linesToText(lines).slice(0, 4000));
+
+  if (bank === "fnb") {
+    const rows = parseFnbLines(lines);
+    if (rows.length) return { rows, bank };
+  }
+
+  const capitec: BankRow[] = [];
+  for (const line of lines) {
+    const r = parseRow(line);
+    if (r) capitec.push(r);
+  }
+  if (capitec.length) return { rows: capitec, bank: bank === "unknown" ? "capitec" : bank };
+
+  // Last resort: try FNB even when detection said otherwise.
+  return { rows: parseFnbLines(lines), bank };
+}
+
 
 // ---------------------------------------------------------------------------
 // CSV statements (Capitec "Posting Date · Transaction · Description ·
@@ -244,6 +442,90 @@ export function parseCapitecCsvText(text: string): BankRow[] {
       type: amount < 0 ? "expense" : "income",
       balance: it.balance ?? 0,
     });
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------------------------
+// FNB CSV / spreadsheet exports
+//
+// Layout varies a little between FNB products, so columns are located by their
+// header names. Amounts are either signed (-990.00) or carry a "Cr"/"Dr"
+// marker; both are handled. The "Accrued Bank Charges" column is ignored.
+// ---------------------------------------------------------------------------
+
+export function looksLikeFnbCsv(text: string): boolean {
+  const head = text.slice(0, 4000).toLowerCase();
+  if (!/\bfnb\b|first national bank|accrued bank charges/.test(head)) return false;
+  return /amount/.test(head) && /balance/.test(head) && /date/.test(head);
+}
+
+function fnbCsvDate(cell: string, years: { byMonth: Record<number, number>; fallback: number }): string | null {
+  const s = cell.trim();
+  let m = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = s.match(/^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{4})$/);
+  if (m) {
+    const mo = MONTHS[m[2].toLowerCase()];
+    if (mo) return `${m[3]}-${String(mo).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  }
+  m = s.match(/^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?$/);
+  if (m) {
+    const mo = MONTHS[m[2].toLowerCase()];
+    if (mo) return `${years.byMonth[mo] ?? years.fallback}-${String(mo).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  }
+  const iso = toIso(s);
+  return iso;
+}
+
+export function parseFnbCsvText(text: string): BankRow[] {
+  const years = fnbYears(text.slice(0, 3000));
+  const lines = text.split(/\r?\n/);
+
+  // Locate the header row and the columns we care about.
+  let dateIdx = -1, descIdx = -1, amtIdx = -1, balIdx = -1, accruedIdx = -1, headerLine = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const cells = csvCells(lines[i]).map((c) => c.toLowerCase());
+    if (!cells.some((c) => /amount/.test(c)) || !cells.some((c) => /balance/.test(c))) continue;
+    cells.forEach((c, idx) => {
+      if (dateIdx < 0 && /date/.test(c)) dateIdx = idx;
+      else if (descIdx < 0 && /descri|detail|narrat|reference/.test(c)) descIdx = idx;
+      if (accruedIdx < 0 && /accrued|charge/.test(c)) accruedIdx = idx;
+      else if (amtIdx < 0 && /amount/.test(c)) amtIdx = idx;
+      else if (balIdx < 0 && /balance/.test(c)) balIdx = idx;
+    });
+    headerLine = i;
+    break;
+  }
+  if (headerLine < 0 || dateIdx < 0 || amtIdx < 0) return [];
+
+  // If any amount in the file carries a Cr/Dr marker, the export uses markers
+  // rather than signs — so an unmarked amount is a debit, not a credit.
+  const markerStyle = lines.slice(headerLine + 1).some((l) => /(cr|dr)$/i.test((csvCells(l)[amtIdx] ?? "").trim()));
+
+  const rows: BankRow[] = [];
+  for (let i = headerLine + 1; i < lines.length; i++) {
+    const raw = lines[i];
+    if (!raw.trim()) continue;
+    const cells = csvCells(raw);
+    if (FNB_SKIP.test(cells.join(" "))) continue;
+    const date = fnbCsvDate(cells[dateIdx] ?? "", years);
+    if (!date) continue;
+    const amtCell = (cells[amtIdx] ?? "").trim();
+    if (!FNB_MONEY.test(amtCell)) continue;
+    const signed = parseMoney(amtCell.replace(/\s*(cr|dr)$/i, ""));
+    if (!isFinite(signed) || signed === 0) continue;
+    const hasMarker = /(cr|dr)$/i.test(amtCell);
+    const credit = hasMarker ? /cr$/i.test(amtCell) : markerStyle ? false : signed > 0;
+    const desc = (descIdx >= 0 ? cells[descIdx] : "").replace(/\s+/g, " ").trim();
+    if (!desc) continue;
+    const balCell = balIdx >= 0 ? (cells[balIdx] ?? "").trim() : "";
+    let balance = 0;
+    if (FNB_MONEY.test(balCell)) {
+      const b = Math.abs(parseMoney(balCell.replace(/\s*(cr|dr)$/i, "")));
+      balance = /dr$/i.test(balCell) ? -b : b;
+    }
+    rows.push({ date, description: desc, amount: Math.abs(signed), type: credit ? "income" : "expense", balance });
   }
   return rows;
 }

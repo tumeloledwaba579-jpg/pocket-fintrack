@@ -14,7 +14,7 @@ import { Upload, FileText, CheckCircle2, AlertCircle, FileBadge, Copy, Camera } 
 import { useServerFn } from "@tanstack/react-start";
 import type { Account, Category } from "@/lib/finance";
 import { formatDate } from "@/lib/finance";
-import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, type BankRow } from "@/lib/bank-pdf";
+import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, parseFnbCsvText, looksLikeFnbCsv, type BankRow } from "@/lib/bank-pdf";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { extractTransactionsFromImage } from "@/lib/ocr.functions";
 import { advance, type Frequency } from "@/lib/recurring";
@@ -159,15 +159,23 @@ function ImportPage() {
     const reader = new FileReader();
     reader.onload = () => {
       const text = String(reader.result ?? "");
-      // Auto-detect Capitec-style statement CSVs and parse them like the PDF
+      // Auto-detect bank statement CSVs and parse them like the PDF
       // (column mapping is fully automatic and the count matches the PDF).
+      if (looksLikeFnbCsv(text)) {
+        const bankRows = parseFnbCsvText(text);
+        if (bankRows.length === 0) return toast.error("No transactions found in this statement");
+        loadBankRows(bankRows);
+        toast.success(`Detected FNB statement — ${bankRows.length} transactions`);
+        return;
+      }
       if (looksLikeCapitecCsv(text)) {
         const bankRows = parseCapitecCsvText(text);
         if (bankRows.length === 0) return toast.error("No transactions found in this statement");
         loadBankRows(bankRows);
-        toast.success(`Detected bank statement — ${bankRows.length} transactions`);
+        toast.success(`Detected Capitec statement — ${bankRows.length} transactions`);
         return;
       }
+
       const parsed = parseCsv(text);
       if (parsed.length === 0) return toast.error("Empty file");
       setRows(parsed);
@@ -185,13 +193,14 @@ function ImportPage() {
     if (!file) return;
     const t = toast.loading("Parsing bank statement…");
     try {
-      const bankRows = await parseBankStatementPdf(file);
+      const { rows: bankRows, bank } = await parseBankStatementPdf(file);
       if (bankRows.length === 0) {
-        toast.error("No transactions found in this PDF", { id: t });
+        toast.error("No transactions found. This bank's layout may not be supported yet — try a CSV export.", { id: t });
         return;
       }
       loadBankRows(bankRows);
-      toast.success(`Found ${bankRows.length} transactions`, { id: t });
+      const label = bank === "fnb" ? "FNB" : bank === "capitec" ? "Capitec" : "bank";
+      toast.success(`Detected ${label} statement — ${bankRows.length} transactions`, { id: t });
     } catch (err) {
       console.error(err);
       toast.error("Could not read PDF. Try a CSV instead.", { id: t });
@@ -199,6 +208,7 @@ function ImportPage() {
       e.target.value = "";
     }
   }
+
 
   async function downscaleImage(file: File, maxDim = 2000, quality = 0.85): Promise<{ base64: string; mimeType: string }> {
     // HEIC and other formats the browser can't decode → send original bytes.
