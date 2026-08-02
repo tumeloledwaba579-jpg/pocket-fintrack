@@ -14,7 +14,7 @@ import { Upload, FileText, CheckCircle2, AlertCircle, FileBadge, Copy, Camera } 
 import { useServerFn } from "@tanstack/react-start";
 import type { Account, Category } from "@/lib/finance";
 import { formatDate } from "@/lib/finance";
-import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, type BankRow } from "@/lib/bank-pdf";
+import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, parseFnbCsvText, looksLikeFnbCsv, type BankRow } from "@/lib/bank-pdf";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { extractTransactionsFromImage } from "@/lib/ocr.functions";
 import { advance, type Frequency } from "@/lib/recurring";
