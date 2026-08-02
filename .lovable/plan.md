@@ -1,46 +1,41 @@
-# Quick Add Transactions
+# FNB statement support for the importer
 
-Right now adding a transaction requires navigating to Transactions → clicking "Add" → filling a full dialog. We can make it dramatically faster.
+Today the statement parser in `src/lib/bank-pdf.ts` only understands Capitec-style rows: two `dd/mm/yyyy` date columns at the start of the line and a signed amount. An FNB statement uses a different layout, so it currently imports zero transactions.
 
-## What to build
+## FNB layout differences
 
-**1. Global Quick-Add FAB (Floating Action Button)**
-A round "+" button pinned to the bottom-right of every authenticated page. Clicking it opens a compact dialog anywhere in the app — no navigation required.
+| | Capitec | FNB |
+|---|---|---|
+| Date | `01/04/2025 01/04/2025` (two columns) | `01 Apr` (day + short month, year only in the statement header) |
+| Amount sign | `-63.99` for debits | `1,594.00` for debits, `990.00Cr` for credits |
+| Balance | signed | `12,340.55Cr` / `120.00Dr` |
+| Extra column | none | "Accrued Bank Charges" (e.g. `3.68`) printed per row |
 
-**2. Streamlined form (single screen, keyboard-first)**
-Reduce fields to the essentials with smart defaults:
-- **Amount** (auto-focused, numeric keypad on mobile)
-- **Type toggle** — Expense / Income (Expense default)
-- **Description** with autocomplete from previous transactions (typing "Uber" auto-selects the category used last time)
-- **Category** — auto-suggested from description via existing `category-rules` + last-used fallback
-- **Account** — defaults to last used
-- **Date** — defaults to today, with "Today / Yesterday" quick chips
-- Notes and recurring hidden behind an "More options" toggle
+## What gets built
 
-**3. Keyboard shortcut**
-Press `N` anywhere in the app to open Quick Add. `Enter` saves, `Esc` closes.
+**1. Bank detection (`src/lib/bank-pdf.ts`)**
+Add a `detectBank()` step that reads the first page's text and returns `"fnb" | "capitec" | "unknown"` based on markers such as "First National Bank" / "FNB" / "Accrued Bank Charges" vs the Capitec header. `parseBankStatementPdf` dispatches to the right row parser; the existing Capitec path is untouched.
 
-**4. Smart defaults & memory**
-Remember the last-used account and last-used type in localStorage so repeat entries are 2 taps: amount → save.
+**2. FNB row parser**
+Reuses the existing coordinate-aware line extraction (`extractLines`), then per line:
+- Read the statement year from the header ("Statement Period" / "30 April 2025") and roll it back correctly when the period spans a year boundary (Dec → Jan).
+- Match a leading `dd MMM` date token and convert to ISO.
+- Take the money tokens on the line by x-position: the **balance** is the right-most, the **amount** the one before it. A trailing `Cr` marks income; anything else is an expense.
+- Ignore the accrued-bank-charges column (its own x-band, and it is already included in the monthly fee) — per your choice, fee rows themselves still import as normal expenses.
+- Skip header, "Opening Balance", "Closing Balance", subtotal and page-footer lines.
+- Join the remaining text tokens left of the amount column as the description, stripping FNB noise suffixes.
 
-**5. Post-save affordance**
-After saving, show a toast with an "Add another" action that reopens the dialog with the same account/type prefilled — for logging multiple items in one sitting (e.g., after a shopping trip).
+**3. FNB CSV**
+Add `looksLikeFnbCsv()` + `parseFnbCsvText()` alongside the Capitec pair so FNB CSV/Excel-style exports auto-map too, using the same `Cr`/`Dr` rules.
 
-## Out of scope
+**4. Import page (`src/routes/_authenticated/import.tsx`)**
+Minimal change: the success toast names the detected bank (`Detected FNB statement — 63 transactions`), and the failure message suggests the file may be from an unsupported bank. Everything downstream — account selection, category auto-suggest, recurring checkboxes — already works off `BankRow[]` and needs no change.
 
-- Voice input / receipt photo OCR (OCR already exists on Import page)
-- Split transactions
-- Bulk paste
-- Changes to the existing full Add/Edit dialog on the Transactions page (kept as-is for power users)
+**5. Tests (`src/lib/bank-pdf.test.ts`)**
+Unit tests over representative FNB text lines covering: `Cr` credit, plain debit, a row with an accrued charge, the `dd MMM` year rollover, and that opening/closing balance lines are skipped. Plus a regression test that Capitec parsing is unchanged.
 
-## Technical notes
+## Notes
 
-- New component `src/components/quick-add-transaction.tsx` containing the FAB + Dialog.
-- Mount once in `src/routes/_authenticated.tsx` so it's available on every authed route.
-- Reuse `fetchCategoryRules` + `matchCategoryId` from `src/lib/category-rules.ts` for auto-categorization.
-- Description autocomplete: query distinct recent descriptions from `transactions` (last 90 days, limit 50) via a lightweight `useQuery`.
-- On save: invalidate `["transactions-page"]`, `["dashboard"]`, `["budget-goal-alerts"]` query keys.
-- Store last-used `account_id` and `type` under `sm:quick-add:last` in localStorage.
-- FAB hidden when any dialog is already open (avoid stacking) and hidden on `/settings` mobile to avoid overlap with sticky footers if needed.
-- Add `N` keydown listener on the layout, ignoring events when focus is in an input/textarea/contenteditable.
-- Add a tour step pointing to the FAB so first-time users discover it.
+- No database or schema changes.
+- Balances are read but, as today, only used for the amount sanity check on wrapped rows.
+- Scanned/image-only FNB PDFs still won't parse here — those go through the existing OCR path on the Import page.
