@@ -185,13 +185,14 @@ function ImportPage() {
     if (!file) return;
     const t = toast.loading("Parsing bank statement…");
     try {
-      const bankRows = await parseBankStatementPdf(file);
+      const { rows: bankRows, bank } = await parseBankStatementPdf(file);
       if (bankRows.length === 0) {
-        toast.error("No transactions found in this PDF", { id: t });
+        toast.error("No transactions found. This bank's layout may not be supported yet — try a CSV export.", { id: t });
         return;
       }
       loadBankRows(bankRows);
-      toast.success(`Found ${bankRows.length} transactions`, { id: t });
+      const label = bank === "fnb" ? "FNB" : bank === "capitec" ? "Capitec" : "bank";
+      toast.success(`Detected ${label} statement — ${bankRows.length} transactions`, { id: t });
     } catch (err) {
       console.error(err);
       toast.error("Could not read PDF. Try a CSV instead.", { id: t });
@@ -199,6 +200,7 @@ function ImportPage() {
       e.target.value = "";
     }
   }
+
 
   async function downscaleImage(file: File, maxDim = 2000, quality = 0.85): Promise<{ base64: string; mimeType: string }> {
     // HEIC and other formats the browser can't decode → send original bytes.
