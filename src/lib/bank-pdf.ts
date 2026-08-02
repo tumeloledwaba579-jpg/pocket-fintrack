@@ -29,7 +29,7 @@ function parseMoney(s: string): number {
   return parseFloat(s.replace(/[ ,]/g, ""));
 }
 
-type Item = { x: number; y: number; str: string };
+export type Item = { x: number; y: number; str: string };
 
 /**
  * Extract positioned text items grouped into visual lines.
