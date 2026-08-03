@@ -18,7 +18,7 @@ import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, parseF
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { extractTransactionsFromImage } from "@/lib/ocr.functions";
 import { advance, type Frequency } from "@/lib/recurring";
-import { Repeat } from "lucide-react";
+import { Repeat, Trash2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/import")({
   component: ImportPage,
@@ -39,6 +39,7 @@ type ParsedRow = {
   raw: string[];
   error?: string;
   duplicate?: "file" | "existing";
+  removed?: boolean;
 };
 
 function parseCsv(text: string): string[][] {
@@ -137,6 +138,16 @@ function ImportPage() {
   const [autoMapped, setAutoMapped] = useState(false);
   // Per-row recurring marks: dedup-key -> frequency
   const [recurringMarks, setRecurringMarks] = useState<Record<number, Frequency>>({});
+  // Manual per-row category picks (row index -> category id, "" = none)
+  const [categoryPicks, setCategoryPicks] = useState<Record<number, string>>({});
+  // Rows the user removed before importing
+  const [removedRows, setRemovedRows] = useState<Record<number, true>>({});
+
+  function resetRowEdits() {
+    setRecurringMarks({});
+    setCategoryPicks({});
+    setRemovedRows({});
+  }
 
   function loadBankRows(bankRows: BankRow[]) {
     const header = ["Date", "Description", "Amount"];
@@ -150,7 +161,7 @@ function ImportPage() {
     setMapping(["date", "description", "amount"]);
     setDefaultType("auto");
     setAutoMapped(true);
-    setRecurringMarks({});
+    resetRowEdits();
   }
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -182,7 +193,8 @@ function ImportPage() {
       const headers = parsed[0];
       setMapping(guessMapping(headers));
       setAutoMapped(false);
-      setRecurringMarks({});
+      resetRowEdits();
+
       toast.success(`Loaded ${parsed.length} rows`);
     };
     reader.readAsText(file);
@@ -295,7 +307,7 @@ function ImportPage() {
     const catByName = new Map((data?.categories ?? []).map(c => [c.name.toLowerCase(), c]));
     const existingKeys = new Set((data?.existing ?? []).map(e => dupKey(e.occurred_on, e.description, Number(e.amount), e.type)));
     const seen = new Set<string>();
-    return dataRows.map(r => {
+    return dataRows.map((r, rowIndex) => {
       const get = (k: ColKey) => {
         const idx = mapping.indexOf(k);
         return idx >= 0 ? r[idx] ?? "" : "";
@@ -325,6 +337,13 @@ function ImportPage() {
           if (cat) categoryAuto = true;
         }
       }
+      // A manual pick by the user always wins.
+      const pick = categoryPicks[rowIndex];
+      if (pick !== undefined) {
+        const picked = pick ? (data?.categories ?? []).find(c => c.id === pick) : undefined;
+        cat = picked;
+        categoryAuto = false;
+      }
       let error: string | undefined;
       if (!dateStr) error = "Invalid date";
       else if (!description) error = "Missing description";
@@ -349,13 +368,20 @@ function ImportPage() {
         raw: r,
         error,
         duplicate,
+        removed: !!removedRows[rowIndex],
       };
     });
-  }, [dataRows, mapping, defaultType, data, autoCategorize]);
+  }, [dataRows, mapping, defaultType, data, autoCategorize, categoryPicks, removedRows]);
 
-  const dupCount = preview.filter(p => !p.error && p.duplicate).length;
-  const autoCatCount = preview.filter(p => !p.error && p.categoryAuto).length;
-  const validRows = preview.filter(p => !p.error && !(skipDuplicates && p.duplicate));
+  const dupCount = preview.filter(p => !p.error && !p.removed && p.duplicate).length;
+  const autoCatCount = preview.filter(p => !p.error && !p.removed && p.categoryAuto).length;
+  const uncategorizedCount = preview.filter(p => !p.error && !p.removed && !p.category).length;
+  const removedCount = preview.filter(p => p.removed).length;
+  const validRows = preview.filter(p => !p.error && !p.removed && !(skipDuplicates && p.duplicate));
+  const visibleRows = preview
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => !p.removed)
+    .slice(0, 200);
 
   async function doImport() {
     if (!user || validRows.length === 0) return;
@@ -390,7 +416,7 @@ function ImportPage() {
     // Create recurring schedules for any rows the user marked as recurring.
     const recurringPayload = preview
       .map((p, idx) => ({ p, idx, freq: recurringMarks[idx] }))
-      .filter(({ p, freq }) => !!freq && !p.error && !(skipDuplicates && p.duplicate))
+      .filter(({ p, freq }) => !!freq && !p.error && !p.removed && !(skipDuplicates && p.duplicate))
       .map(({ p, freq }) => ({
         user_id: user.id,
         account_id: accountId,
@@ -421,7 +447,7 @@ function ImportPage() {
         ? `Imported ${inserted} transactions · ${recurringCreated} recurring schedule${recurringCreated > 1 ? "s" : ""} created`
         : `Imported ${inserted} transactions`
     );
-    setRows([]); setMapping([]); setRecurringMarks({});
+    setRows([]); setMapping([]); resetRowEdits();
     qc.invalidateQueries();
   }
 
@@ -560,6 +586,17 @@ function ImportPage() {
                   Skip duplicates ({dupCount})
                 </label>
               )}
+              {uncategorizedCount > 0 && (
+                <span>{uncategorizedCount} uncategorized</span>
+              )}
+              {removedCount > 0 && (
+                <span className="flex items-center gap-2">
+                  {removedCount} removed
+                  <button type="button" className="underline hover:text-foreground" onClick={() => setRemovedRows({})}>
+                    Restore all
+                  </button>
+                </span>
+              )}
             </div>
           </CardHeader>
           <CardContent className="p-0">
@@ -574,25 +611,38 @@ function ImportPage() {
                     <th className="px-3 py-2 text-right">Amount</th>
                     <th className="px-3 py-2">Recurring</th>
                     <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.slice(0, 200).map((p, i) => {
+                  {visibleRows.map(({ p, i }) => {
                     const disabled = !!p.error || (skipDuplicates && !!p.duplicate);
                     const freq = recurringMarks[i];
+                    const typeCategories = (data?.categories ?? []).filter(c => c.kind === p.type);
                     return (
                     <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""}`}>
                       <td className="px-3 py-2 text-muted-foreground">{p.date ? formatDate(p.date) : "—"}</td>
                       <td className="px-3 py-2">{p.description || "—"}</td>
                       <td className="px-3 py-2 text-xs">
-                        {p.categoryName ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            {p.categoryName}
-                            {p.categoryAuto && (
-                              <span className="rounded-sm bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Auto</span>
-                            )}
-                          </span>
-                        ) : <span className="text-muted-foreground">—</span>}
+                        <div className="flex items-center gap-1.5">
+                          <Select
+                            value={p.category ?? "__none"}
+                            onValueChange={v => setCategoryPicks(prev => ({ ...prev, [i]: v === "__none" ? "" : v }))}
+                          >
+                            <SelectTrigger className={`h-7 w-[150px] px-2 text-xs ${!p.category ? "border-accent/60" : ""}`}>
+                              <SelectValue placeholder="Choose…" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none">Uncategorized</SelectItem>
+                              {typeCategories.map(c => (
+                                <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {p.categoryAuto && (
+                            <span className="rounded-sm bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Auto</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3 py-2 text-muted-foreground capitalize">{p.type}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{isNaN(p.amount) ? "—" : fmt(p.amount)}</td>
@@ -637,14 +687,33 @@ function ImportPage() {
                             ? <span className="text-accent">Duplicate ({p.duplicate === "existing" ? "already imported" : "in file"})</span>
                             : <span className="text-[color:var(--success)]">Ready</span>}
                       </td>
+                      <td className="px-3 py-2 text-right">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          aria-label="Remove row"
+                          onClick={() => {
+                            setRemovedRows(prev => ({ ...prev, [i]: true }));
+                            setRecurringMarks(prev => {
+                              const next = { ...prev };
+                              delete next[i];
+                              return next;
+                            });
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </td>
                     </tr>
                     );
                   })}
                 </tbody>
               </table>
-              {preview.length > 200 && (
+              {preview.length - removedCount > 200 && (
                 <div className="border-t border-border p-3 text-center text-xs text-muted-foreground">
-                  Showing first 200 of {preview.length} rows.
+                  Showing first 200 of {preview.length - removedCount} rows.
                 </div>
               )}
             </div>
