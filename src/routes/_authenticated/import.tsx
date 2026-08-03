@@ -416,7 +416,7 @@ function ImportPage() {
     // Create recurring schedules for any rows the user marked as recurring.
     const recurringPayload = preview
       .map((p, idx) => ({ p, idx, freq: recurringMarks[idx] }))
-      .filter(({ p, freq }) => !!freq && !p.error && !(skipDuplicates && p.duplicate))
+      .filter(({ p, freq }) => !!freq && !p.error && !p.removed && !(skipDuplicates && p.duplicate))
       .map(({ p, freq }) => ({
         user_id: user.id,
         account_id: accountId,
