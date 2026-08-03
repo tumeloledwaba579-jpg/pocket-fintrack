@@ -447,7 +447,7 @@ function ImportPage() {
         ? `Imported ${inserted} transactions · ${recurringCreated} recurring schedule${recurringCreated > 1 ? "s" : ""} created`
         : `Imported ${inserted} transactions`
     );
-    setRows([]); setMapping([]); setRecurringMarks({});
+    setRows([]); setMapping([]); resetRowEdits();
     qc.invalidateQueries();
   }
 
