@@ -336,6 +336,13 @@ function ImportPage() {
           if (cat) categoryAuto = true;
         }
       }
+      // A manual pick by the user always wins.
+      const pick = categoryPicks[rowIndex];
+      if (pick !== undefined) {
+        const picked = pick ? (data?.categories ?? []).find(c => c.id === pick) : undefined;
+        cat = picked;
+        categoryAuto = false;
+      }
       let error: string | undefined;
       if (!dateStr) error = "Invalid date";
       else if (!description) error = "Missing description";
