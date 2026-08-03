@@ -137,6 +137,16 @@ function ImportPage() {
   const [autoMapped, setAutoMapped] = useState(false);
   // Per-row recurring marks: dedup-key -> frequency
   const [recurringMarks, setRecurringMarks] = useState<Record<number, Frequency>>({});
+  // Manual per-row category picks (row index -> category id, "" = none)
+  const [categoryPicks, setCategoryPicks] = useState<Record<number, string>>({});
+  // Rows the user removed before importing
+  const [removedRows, setRemovedRows] = useState<Record<number, true>>({});
+
+  function resetRowEdits() {
+    setRecurringMarks({});
+    setCategoryPicks({});
+    setRemovedRows({});
+  }
 
   function loadBankRows(bankRows: BankRow[]) {
     const header = ["Date", "Description", "Amount"];
@@ -150,7 +160,7 @@ function ImportPage() {
     setMapping(["date", "description", "amount"]);
     setDefaultType("auto");
     setAutoMapped(true);
-    setRecurringMarks({});
+    resetRowEdits();
   }
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
