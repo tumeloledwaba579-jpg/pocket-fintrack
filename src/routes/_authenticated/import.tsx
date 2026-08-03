@@ -586,6 +586,17 @@ function ImportPage() {
                   Skip duplicates ({dupCount})
                 </label>
               )}
+              {uncategorizedCount > 0 && (
+                <span>{uncategorizedCount} uncategorized</span>
+              )}
+              {removedCount > 0 && (
+                <span className="flex items-center gap-2">
+                  {removedCount} removed
+                  <button type="button" className="underline hover:text-foreground" onClick={() => setRemovedRows({})}>
+                    Restore all
+                  </button>
+                </span>
+              )}
             </div>
           </CardHeader>
           <CardContent className="p-0">
@@ -600,25 +611,38 @@ function ImportPage() {
                     <th className="px-3 py-2 text-right">Amount</th>
                     <th className="px-3 py-2">Recurring</th>
                     <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.slice(0, 200).map((p, i) => {
+                  {visibleRows.map(({ p, i }) => {
                     const disabled = !!p.error || (skipDuplicates && !!p.duplicate);
                     const freq = recurringMarks[i];
+                    const typeCategories = (data?.categories ?? []).filter(c => c.kind === p.type);
                     return (
                     <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""}`}>
                       <td className="px-3 py-2 text-muted-foreground">{p.date ? formatDate(p.date) : "—"}</td>
                       <td className="px-3 py-2">{p.description || "—"}</td>
                       <td className="px-3 py-2 text-xs">
-                        {p.categoryName ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            {p.categoryName}
-                            {p.categoryAuto && (
-                              <span className="rounded-sm bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Auto</span>
-                            )}
-                          </span>
-                        ) : <span className="text-muted-foreground">—</span>}
+                        <div className="flex items-center gap-1.5">
+                          <Select
+                            value={p.category ?? "__none"}
+                            onValueChange={v => setCategoryPicks(prev => ({ ...prev, [i]: v === "__none" ? "" : v }))}
+                          >
+                            <SelectTrigger className={`h-7 w-[150px] px-2 text-xs ${!p.category ? "border-accent/60" : ""}`}>
+                              <SelectValue placeholder="Choose…" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none">Uncategorized</SelectItem>
+                              {typeCategories.map(c => (
+                                <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {p.categoryAuto && (
+                            <span className="rounded-sm bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Auto</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3 py-2 text-muted-foreground capitalize">{p.type}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{isNaN(p.amount) ? "—" : fmt(p.amount)}</td>
@@ -663,14 +687,33 @@ function ImportPage() {
                             ? <span className="text-accent">Duplicate ({p.duplicate === "existing" ? "already imported" : "in file"})</span>
                             : <span className="text-[color:var(--success)]">Ready</span>}
                       </td>
+                      <td className="px-3 py-2 text-right">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          aria-label="Remove row"
+                          onClick={() => {
+                            setRemovedRows(prev => ({ ...prev, [i]: true }));
+                            setRecurringMarks(prev => {
+                              const next = { ...prev };
+                              delete next[i];
+                              return next;
+                            });
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </td>
                     </tr>
                     );
                   })}
                 </tbody>
               </table>
-              {preview.length > 200 && (
+              {preview.length - removedCount > 200 && (
                 <div className="border-t border-border p-3 text-center text-xs text-muted-foreground">
-                  Showing first 200 of {preview.length} rows.
+                  Showing first 200 of {preview.length - removedCount} rows.
                 </div>
               )}
             </div>
