@@ -306,7 +306,7 @@ function ImportPage() {
     const catByName = new Map((data?.categories ?? []).map(c => [c.name.toLowerCase(), c]));
     const existingKeys = new Set((data?.existing ?? []).map(e => dupKey(e.occurred_on, e.description, Number(e.amount), e.type)));
     const seen = new Set<string>();
-    return dataRows.map(r => {
+    return dataRows.map((r, rowIndex) => {
       const get = (k: ColKey) => {
         const idx = mapping.indexOf(k);
         return idx >= 0 ? r[idx] ?? "" : "";
