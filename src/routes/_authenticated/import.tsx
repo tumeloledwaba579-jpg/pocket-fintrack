@@ -18,7 +18,7 @@ import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, parseF
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { extractTransactionsFromImage } from "@/lib/ocr.functions";
 import { advance, type Frequency } from "@/lib/recurring";
-import { Repeat } from "lucide-react";
+import { Repeat, Trash2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/import")({
   component: ImportPage,
