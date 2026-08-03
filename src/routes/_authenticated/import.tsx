@@ -39,6 +39,7 @@ type ParsedRow = {
   raw: string[];
   error?: string;
   duplicate?: "file" | "existing";
+  removed?: boolean;
 };
 
 function parseCsv(text: string): string[][] {
