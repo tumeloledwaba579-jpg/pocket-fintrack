@@ -367,13 +367,20 @@ function ImportPage() {
         raw: r,
         error,
         duplicate,
+        removed: !!removedRows[rowIndex],
       };
     });
-  }, [dataRows, mapping, defaultType, data, autoCategorize]);
+  }, [dataRows, mapping, defaultType, data, autoCategorize, categoryPicks, removedRows]);
 
-  const dupCount = preview.filter(p => !p.error && p.duplicate).length;
-  const autoCatCount = preview.filter(p => !p.error && p.categoryAuto).length;
-  const validRows = preview.filter(p => !p.error && !(skipDuplicates && p.duplicate));
+  const dupCount = preview.filter(p => !p.error && !p.removed && p.duplicate).length;
+  const autoCatCount = preview.filter(p => !p.error && !p.removed && p.categoryAuto).length;
+  const uncategorizedCount = preview.filter(p => !p.error && !p.removed && !p.category).length;
+  const removedCount = preview.filter(p => p.removed).length;
+  const validRows = preview.filter(p => !p.error && !p.removed && !(skipDuplicates && p.duplicate));
+  const visibleRows = preview
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => !p.removed)
+    .slice(0, 200);
 
   async function doImport() {
     if (!user || validRows.length === 0) return;
