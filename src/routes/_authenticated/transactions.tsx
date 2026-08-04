@@ -17,7 +17,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserCurrency } from "@/hooks/use-currency";
 import { Badge } from "@/components/ui/badge";
-import { postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
+import { advance, postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { EmptyState } from "@/components/empty-state";
 import { ChipRowSkeleton, PageHeaderSkeleton, TableSkeleton } from "@/components/page-skeletons";
