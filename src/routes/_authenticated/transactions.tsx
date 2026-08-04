@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import type { TablesInsert } from "@/integrations/supabase/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +18,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserCurrency } from "@/hooks/use-currency";
 import { Badge } from "@/components/ui/badge";
-import { postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
+import { advance, postDueRecurringTransactions, type Frequency } from "@/lib/recurring";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { EmptyState } from "@/components/empty-state";
 import { ChipRowSkeleton, PageHeaderSkeleton, TableSkeleton } from "@/components/page-skeletons";
@@ -91,6 +92,8 @@ function TransactionsPage() {
   const [toDate, setToDate] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkRecurringOpen, setBulkRecurringOpen] = useState(false);
+
   const accountFilter = search.account ?? "all";
   const setAccountFilter = (val: string) =>
     navigate({ search: (prev: SearchParams) => ({ ...prev, account: val === "all" ? undefined : val }), replace: true });
@@ -403,6 +406,10 @@ function TransactionsPage() {
             <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}>
               <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
             </Button>
+            <Button size="sm" variant="outline" onClick={() => setBulkRecurringOpen(true)}>
+              <Repeat className="mr-1.5 h-3.5 w-3.5" /> Make recurring
+            </Button>
+
             <Button size="sm" variant="destructive" onClick={bulkDelete}>
               <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete
             </Button>
@@ -573,6 +580,20 @@ function TransactionsPage() {
           }}
         />
       </Dialog>
+
+      <Dialog open={bulkRecurringOpen} onOpenChange={setBulkRecurringOpen}>
+        <BulkRecurringDialog
+          userId={user?.id}
+          transactions={filtered.filter(t => selectedIds.has(t.id) && !t.transfer_group_id)}
+          existing={data.recurring}
+          onSaved={() => {
+            setBulkRecurringOpen(false);
+            setSelectedIds(new Set());
+            qc.invalidateQueries({ queryKey: ["transactions-page"] });
+          }}
+        />
+      </Dialog>
+
     </div>
   );
 }
@@ -1037,3 +1058,85 @@ function TransferDialog({ accounts, userId, defaultFromAccountId, onSaved }: {
     </DialogContent>
   );
 }
+
+function BulkRecurringDialog({ userId, transactions, existing, onSaved }: {
+  userId?: string; transactions: Tx[]; existing: Recurring[]; onSaved: () => void;
+}) {
+  const [frequency, setFrequency] = useState<Frequency>("monthly");
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userId) return;
+    if (transactions.length === 0) return toast.error("No eligible transactions selected");
+    setSaving(true);
+
+    const key = (d: string, amt: number, acc: string | null) =>
+      `${d.trim().toLowerCase()}|${Number(amt).toFixed(2)}|${acc ?? ""}`;
+    const taken = new Set(existing.filter(r => r.active).map(r => key(r.description, r.amount, r.account_id)));
+
+    const payload: TablesInsert<"recurring_transactions">[] = [];
+    let skipped = 0;
+    for (const t of transactions) {
+      const k = key(t.description, t.amount, t.account_id);
+      if (taken.has(k)) { skipped++; continue; }
+      taken.add(k);
+      payload.push({
+        user_id: userId,
+        account_id: t.account_id,
+        category_id: t.category_id,
+        amount: t.amount,
+        type: t.type,
+        description: t.description,
+        notes: t.notes ?? null,
+        frequency,
+        next_occurrence: advance(t.occurred_on, frequency),
+        active: true,
+      });
+    }
+
+    if (payload.length > 0) {
+      const { error } = await supabase.from("recurring_transactions").insert(payload);
+      if (error) { setSaving(false); return toast.error(error.message); }
+    }
+    setSaving(false);
+    toast.success(
+      `${payload.length} schedule${payload.length === 1 ? "" : "s"} created${skipped > 0 ? ` · ${skipped} skipped (already scheduled)` : ""}`
+    );
+    onSaved();
+  }
+
+  return (
+    <DialogContent>
+      <DialogHeader><DialogTitle className="font-serif">Make recurring</DialogTitle></DialogHeader>
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Creates a recurring schedule for each of the {transactions.length} selected transaction
+          {transactions.length === 1 ? "" : "s"}, copying its description, amount, account and category.
+          Transfers are excluded.
+        </p>
+        <div className="space-y-2">
+          <Label>Frequency</Label>
+          <Select value={frequency} onValueChange={v => setFrequency(v as Frequency)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="daily">Daily</SelectItem>
+              <SelectItem value="weekly">Weekly</SelectItem>
+              <SelectItem value="monthly">Monthly</SelectItem>
+              <SelectItem value="yearly">Yearly</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Each schedule starts one period after that transaction's own date.
+          </p>
+        </div>
+        <DialogFooter>
+          <Button type="submit" disabled={saving || transactions.length === 0}>
+            {saving ? "Creating…" : `Create ${transactions.length} schedule${transactions.length === 1 ? "" : "s"}`}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
