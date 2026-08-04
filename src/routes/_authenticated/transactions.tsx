@@ -579,6 +579,20 @@ function TransactionsPage() {
           }}
         />
       </Dialog>
+
+      <Dialog open={bulkRecurringOpen} onOpenChange={setBulkRecurringOpen}>
+        <BulkRecurringDialog
+          userId={user?.id}
+          transactions={filtered.filter(t => selectedIds.has(t.id) && !t.transfer_group_id)}
+          existing={data.recurring}
+          onSaved={() => {
+            setBulkRecurringOpen(false);
+            setSelectedIds(new Set());
+            qc.invalidateQueries({ queryKey: ["transactions-page"] });
+          }}
+        />
+      </Dialog>
+
     </div>
   );
 }
