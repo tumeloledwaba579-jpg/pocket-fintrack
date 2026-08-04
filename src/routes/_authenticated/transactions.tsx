@@ -91,6 +91,8 @@ function TransactionsPage() {
   const [toDate, setToDate] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkRecurringOpen, setBulkRecurringOpen] = useState(false);
+
   const accountFilter = search.account ?? "all";
   const setAccountFilter = (val: string) =>
     navigate({ search: (prev: SearchParams) => ({ ...prev, account: val === "all" ? undefined : val }), replace: true });
