@@ -1057,3 +1057,85 @@ function TransferDialog({ accounts, userId, defaultFromAccountId, onSaved }: {
     </DialogContent>
   );
 }
+
+function BulkRecurringDialog({ userId, transactions, existing, onSaved }: {
+  userId?: string; transactions: Tx[]; existing: Recurring[]; onSaved: () => void;
+}) {
+  const [frequency, setFrequency] = useState<Frequency>("monthly");
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userId) return;
+    if (transactions.length === 0) return toast.error("No eligible transactions selected");
+    setSaving(true);
+
+    const key = (d: string, amt: number, acc: string | null) =>
+      `${d.trim().toLowerCase()}|${Number(amt).toFixed(2)}|${acc ?? ""}`;
+    const taken = new Set(existing.filter(r => r.active).map(r => key(r.description, r.amount, r.account_id)));
+
+    const payload: Array<Record<string, unknown>> = [];
+    let skipped = 0;
+    for (const t of transactions) {
+      const k = key(t.description, t.amount, t.account_id);
+      if (taken.has(k)) { skipped++; continue; }
+      taken.add(k);
+      payload.push({
+        user_id: userId,
+        account_id: t.account_id,
+        category_id: t.category_id,
+        amount: t.amount,
+        type: t.type,
+        description: t.description,
+        notes: t.notes ?? null,
+        frequency,
+        next_occurrence: advance(t.occurred_on, frequency),
+        active: true,
+      });
+    }
+
+    if (payload.length > 0) {
+      const { error } = await supabase.from("recurring_transactions").insert(payload);
+      if (error) { setSaving(false); return toast.error(error.message); }
+    }
+    setSaving(false);
+    toast.success(
+      `${payload.length} schedule${payload.length === 1 ? "" : "s"} created${skipped > 0 ? ` · ${skipped} skipped (already scheduled)` : ""}`
+    );
+    onSaved();
+  }
+
+  return (
+    <DialogContent>
+      <DialogHeader><DialogTitle className="font-serif">Make recurring</DialogTitle></DialogHeader>
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Creates a recurring schedule for each of the {transactions.length} selected transaction
+          {transactions.length === 1 ? "" : "s"}, copying its description, amount, account and category.
+          Transfers are excluded.
+        </p>
+        <div className="space-y-2">
+          <Label>Frequency</Label>
+          <Select value={frequency} onValueChange={v => setFrequency(v as Frequency)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="daily">Daily</SelectItem>
+              <SelectItem value="weekly">Weekly</SelectItem>
+              <SelectItem value="monthly">Monthly</SelectItem>
+              <SelectItem value="yearly">Yearly</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Each schedule starts one period after that transaction's own date.
+          </p>
+        </div>
+        <DialogFooter>
+          <Button type="submit" disabled={saving || transactions.length === 0}>
+            {saving ? "Creating…" : `Create ${transactions.length} schedule${transactions.length === 1 ? "" : "s"}`}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
