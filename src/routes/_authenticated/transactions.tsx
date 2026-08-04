@@ -1074,7 +1074,7 @@ function BulkRecurringDialog({ userId, transactions, existing, onSaved }: {
       `${d.trim().toLowerCase()}|${Number(amt).toFixed(2)}|${acc ?? ""}`;
     const taken = new Set(existing.filter(r => r.active).map(r => key(r.description, r.amount, r.account_id)));
 
-    const payload: Array<Record<string, unknown>> = [];
+    const payload: TablesInsert<"recurring_transactions">[] = [];
     let skipped = 0;
     for (const t of transactions) {
       const k = key(t.description, t.amount, t.account_id);
