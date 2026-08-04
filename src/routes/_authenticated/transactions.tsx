@@ -405,6 +405,10 @@ function TransactionsPage() {
             <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}>
               <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
             </Button>
+            <Button size="sm" variant="outline" onClick={() => setBulkRecurringOpen(true)}>
+              <Repeat className="mr-1.5 h-3.5 w-3.5" /> Make recurring
+            </Button>
+
             <Button size="sm" variant="destructive" onClick={bulkDelete}>
               <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete
             </Button>
