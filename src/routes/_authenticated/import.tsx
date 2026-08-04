@@ -603,12 +603,89 @@ function ImportPage() {
                 </span>
               )}
             </div>
+            {selectedRows.size > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
+                <span className="font-medium">{selectedRows.size} selected</span>
+                <Select value={bulkFreq} onValueChange={v => setBulkFreq(v as Frequency)}>
+                  <SelectTrigger className="h-8 w-[120px] px-2 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="daily">Daily</SelectItem>
+                    <SelectItem value="weekly">Weekly</SelectItem>
+                    <SelectItem value="monthly">Monthly</SelectItem>
+                    <SelectItem value="yearly">Yearly</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setRecurringMarks(prev => {
+                      const next = { ...prev };
+                      for (const i of selectedRows) {
+                        const p = preview[i];
+                        if (!p || p.error || p.removed || (skipDuplicates && p.duplicate)) continue;
+                        next[i] = bulkFreq;
+                      }
+                      return next;
+                    });
+                    toast.success(`Marked ${selectedRows.size} row${selectedRows.size === 1 ? "" : "s"} as ${bulkFreq}`);
+                  }}
+                >
+                  <Repeat className="mr-1.5 h-3.5 w-3.5" /> Mark recurring
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setRecurringMarks(prev => {
+                      const next = { ...prev };
+                      for (const i of selectedRows) delete next[i];
+                      return next;
+                    })
+                  }
+                >
+                  Clear recurring
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => {
+                    setRemovedRows(prev => {
+                      const next = { ...prev };
+                      for (const i of selectedRows) next[i] = true;
+                      return next;
+                    });
+                    setRecurringMarks(prev => {
+                      const next = { ...prev };
+                      for (const i of selectedRows) delete next[i];
+                      return next;
+                    });
+                    setSelectedRows(new Set());
+                  }}
+                >
+                  <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete selected
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedRows(new Set())}>Clear selection</Button>
+              </div>
+            )}
           </CardHeader>
           <CardContent className="p-0">
             <div className="max-h-96 overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 border-b border-border bg-muted/60 text-left text-xs uppercase text-muted-foreground">
                   <tr>
+                    <th className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all rows"
+                        checked={visibleRows.length > 0 && visibleRows.every(({ i }) => selectedRows.has(i))}
+                        onChange={e =>
+                          setSelectedRows(
+                            e.target.checked ? new Set(visibleRows.map(({ i }) => i)) : new Set()
+                          )
+                        }
+                      />
+                    </th>
                     <th className="px-3 py-2">Date</th>
                     <th className="px-3 py-2">Description</th>
                     <th className="px-3 py-2">Category</th>
@@ -625,7 +702,22 @@ function ImportPage() {
                     const freq = recurringMarks[i];
                     const typeCategories = (data?.categories ?? []).filter(c => c.kind === p.type);
                     return (
-                    <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""}`}>
+                    <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""} ${selectedRows.has(i) ? "bg-primary/5" : ""}`}>
+                      <td className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label="Select row"
+                          checked={selectedRows.has(i)}
+                          onChange={() =>
+                            setSelectedRows(prev => {
+                              const next = new Set(prev);
+                              if (next.has(i)) next.delete(i); else next.add(i);
+                              return next;
+                            })
+                          }
+                        />
+                      </td>
+
                       <td className="px-3 py-2 text-muted-foreground">{p.date ? formatDate(p.date) : "—"}</td>
                       <td className="px-3 py-2">{p.description || "—"}</td>
                       <td className="px-3 py-2 text-xs">
