@@ -142,12 +142,17 @@ function ImportPage() {
   const [categoryPicks, setCategoryPicks] = useState<Record<number, string>>({});
   // Rows the user removed before importing
   const [removedRows, setRemovedRows] = useState<Record<number, true>>({});
+  // Rows selected for bulk actions
+  const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
+  const [bulkFreq, setBulkFreq] = useState<Frequency>("monthly");
 
   function resetRowEdits() {
     setRecurringMarks({});
     setCategoryPicks({});
     setRemovedRows({});
+    setSelectedRows(new Set());
   }
+
 
   function loadBankRows(bankRows: BankRow[]) {
     const header = ["Date", "Description", "Amount"];
