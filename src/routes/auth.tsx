@@ -1,7 +1,6 @@
 import { createFileRoute, redirect, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,16 +43,18 @@ function AuthPage() {
 
   async function oauth(provider: "google" | "apple") {
     setOauthLoading(provider);
-    const result = await lovable.auth.signInWithOAuth(provider, {
-      redirect_uri: window.location.origin,
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: `${window.location.origin}/dashboard`,
+      },
     });
-    if (result.error) {
+    if (error) {
       setOauthLoading(null);
-      toast.error(result.error.message ?? `Could not sign in with ${provider}`);
+      toast.error(error.message ?? `Could not sign in with ${provider}`);
       return;
     }
-    if (result.redirected) return;
-    navigate({ to: "/dashboard" });
+    // On success, Supabase redirects the browser to the provider — this component unmounts here.
   }
 
   async function signIn(e: React.FormEvent) {
