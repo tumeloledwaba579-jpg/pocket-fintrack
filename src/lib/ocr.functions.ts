@@ -91,9 +91,12 @@ export const extractTransactionsFromImage = createServerFn({ method: "POST" })
 
       if (!res.ok) {
         if (res.status === 429) return { rows: [], error: "Too many requests. Please wait a moment and try again." };
-        if (res.status === 403) return { rows: [], error: "AI service key is invalid or lacks access. Check GEMINI_API_KEY." };
+        if (res.status === 402)
+          return { rows: [], error: "AI credits are used up. Add credits in Lovable to keep scanning statements." };
+        if (res.status === 403)
+          return { rows: [], error: "AI access is blocked for this workspace. Check your AI settings or credit limit." };
         const t = await res.text();
-        console.error("Gemini API error", res.status, t);
+        console.error("AI gateway error", res.status, t);
         return { rows: [], error: `AI service error (${res.status}).` };
       }
 
