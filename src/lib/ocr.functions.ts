@@ -28,7 +28,7 @@ export const extractTransactionsFromImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => InputSchema.parse(input))
   .handler(async ({ data }) => {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env['LOVABLE_API_KEY'];
     if (!apiKey) {
       return { rows: [] as OcrRow[], error: "AI service is not configured." };
     }
@@ -36,14 +36,14 @@ export const extractTransactionsFromImage = createServerFn({ method: "POST" })
     const dataUrl = `data:${data.mimeType};base64,${data.imageBase64}`;
 
     try {
-      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
+      const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          "Lovable-API-Key": apiKey,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "gemini-3.5-flash",
+          model: "google/gemini-3.6-flash",
           messages: [
             { role: "system", content: SYSTEM_PROMPT },
             {
