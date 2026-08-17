@@ -24,70 +24,76 @@ Amount must always be POSITIVE. Use "type" to indicate direction:
 Balance is the running balance after the transaction; use 0 if not visible.
 Description should be a clean human-readable merchant/payee name, without card numbers or reference codes.`;
 
+const GEMINI_MODEL = "gemini-3.5-flash";
+
 export const extractTransactionsFromImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => InputSchema.parse(input))
   .handler(async ({ data }) => {
-    const apiKey = process.env['GEMINI_API_KEY'];
+    const apiKey = process.env["GEMINI_API_KEY"];
     if (!apiKey) {
       return { rows: [] as OcrRow[], error: "AI service is not configured." };
     }
 
-    const dataUrl = `data:${data.mimeType};base64,${data.imageBase64}`;
-
     try {
-      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "gemini-3.5-flash",
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            {
-              role: "user",
-              content: [
-                { type: "text", text: "Extract every visible transaction from this bank statement image." },
-                { type: "image_url", image_url: { url: dataUrl } },
-              ],
-            },
-          ],
-          tools: [
-            {
-              type: "function",
-              function: {
-                name: "return_transactions",
-                description: "Return the list of transactions extracted from the bank statement image.",
-                parameters: {
-                  type: "object",
-                  properties: {
-                    transactions: {
-                      type: "array",
-                      items: {
-                        type: "object",
-                        properties: {
-                          date: { type: "string", description: "ISO date YYYY-MM-DD" },
-                          description: { type: "string" },
-                          amount: { type: "number", description: "Always positive" },
-                          type: { type: "string", enum: ["income", "expense"] },
-                          balance: { type: "number", description: "Running balance after the transaction, or 0 if unknown" },
+      // Native Gemini REST endpoint (not the OpenAI-compat layer) — required for
+      // "AQ." auth keys, which the OpenAI-compat layer currently rejects.
+      // Key goes in the x-goog-api-key header, not as a Bearer token.
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "x-goog-api-key": apiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { text: "Extract every visible transaction from this bank statement image." },
+                  { inline_data: { mime_type: data.mimeType, data: data.imageBase64 } },
+                ],
+              },
+            ],
+            tools: [
+              {
+                functionDeclarations: [
+                  {
+                    name: "return_transactions",
+                    description: "Return the list of transactions extracted from the bank statement image.",
+                    parameters: {
+                      type: "OBJECT",
+                      properties: {
+                        transactions: {
+                          type: "ARRAY",
+                          items: {
+                            type: "OBJECT",
+                            properties: {
+                              date: { type: "STRING", description: "ISO date YYYY-MM-DD" },
+                              description: { type: "STRING" },
+                              amount: { type: "NUMBER", description: "Always positive" },
+                              type: { type: "STRING", enum: ["income", "expense"] },
+                              balance: { type: "NUMBER", description: "Running balance after the transaction, or 0 if unknown" },
+                            },
+                            required: ["date", "description", "amount", "type", "balance"],
+                          },
                         },
-                        required: ["date", "description", "amount", "type", "balance"],
-                        additionalProperties: false,
                       },
+                      required: ["transactions"],
                     },
                   },
-                  required: ["transactions"],
-                  additionalProperties: false,
-                },
+                ],
               },
+            ],
+            tool_config: {
+              function_calling_config: { mode: "ANY", allowed_function_names: ["return_transactions"] },
             },
-          ],
-          tool_choice: { type: "function", function: { name: "return_transactions" } },
-        }),
-      });
+          }),
+        }
+      );
 
       if (!res.ok) {
         if (res.status === 429) return { rows: [], error: "Too many requests. Please wait a moment and try again." };
@@ -99,12 +105,11 @@ export const extractTransactionsFromImage = createServerFn({ method: "POST" })
       }
 
       const json = await res.json();
-      const call = json?.choices?.[0]?.message?.tool_calls?.[0];
-      const argsStr = call?.function?.arguments;
-      if (!argsStr) return { rows: [], error: "Could not read transactions from the image." };
+      const call = json?.candidates?.[0]?.content?.parts?.find((p: any) => p.functionCall)?.functionCall;
+      const args = call?.args;
+      if (!args) return { rows: [], error: "Could not read transactions from the image." };
 
-      const parsed = JSON.parse(argsStr);
-      const raw = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
+      const raw = Array.isArray(args.transactions) ? args.transactions : [];
 
       const rows: OcrRow[] = raw
         .map((r: any) => ({
