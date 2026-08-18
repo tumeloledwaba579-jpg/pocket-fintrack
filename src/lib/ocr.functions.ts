@@ -24,7 +24,8 @@ Amount must always be POSITIVE. Use "type" to indicate direction:
 Balance is the running balance after the transaction; use 0 if not visible.
 Description should be a clean human-readable merchant/payee name, without card numbers or reference codes.`;
 
-const GEMINI_MODEL = "gemini-3.5-flash";
+// Tried in order; a 404 (model not available for this key) falls through to the next.
+const GEMINI_MODELS = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest"];
 
 export const extractTransactionsFromImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -37,72 +38,85 @@ export const extractTransactionsFromImage = createServerFn({ method: "POST" })
 
     try {
       // Native Gemini REST endpoint (not the OpenAI-compat layer) — required for
-      // "AQ." auth keys, which the OpenAI-compat layer currently rejects.
+      // "AQ." auth keys, which the OpenAI-compat layer rejects with
+      // "Multiple authentication credentials received".
       // Key goes in the x-goog-api-key header, not as a Bearer token.
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "x-goog-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  { text: "Extract every visible transaction from this bank statement image." },
-                  { inline_data: { mime_type: data.mimeType, data: data.imageBase64 } },
-                ],
-              },
+      const body = JSON.stringify({
+        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: "Extract every visible transaction from this bank statement image." },
+              { inline_data: { mime_type: data.mimeType, data: data.imageBase64 } },
             ],
-            tools: [
+          },
+        ],
+        tools: [
+          {
+            functionDeclarations: [
               {
-                functionDeclarations: [
-                  {
-                    name: "return_transactions",
-                    description: "Return the list of transactions extracted from the bank statement image.",
-                    parameters: {
-                      type: "OBJECT",
-                      properties: {
-                        transactions: {
-                          type: "ARRAY",
-                          items: {
-                            type: "OBJECT",
-                            properties: {
-                              date: { type: "STRING", description: "ISO date YYYY-MM-DD" },
-                              description: { type: "STRING" },
-                              amount: { type: "NUMBER", description: "Always positive" },
-                              type: { type: "STRING", enum: ["income", "expense"] },
-                              balance: { type: "NUMBER", description: "Running balance after the transaction, or 0 if unknown" },
-                            },
-                            required: ["date", "description", "amount", "type", "balance"],
-                          },
+                name: "return_transactions",
+                description: "Return the list of transactions extracted from the bank statement image.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: {
+                    transactions: {
+                      type: "ARRAY",
+                      items: {
+                        type: "OBJECT",
+                        properties: {
+                          date: { type: "STRING", description: "ISO date YYYY-MM-DD" },
+                          description: { type: "STRING" },
+                          amount: { type: "NUMBER", description: "Always positive" },
+                          type: { type: "STRING", enum: ["income", "expense"] },
+                          balance: { type: "NUMBER", description: "Running balance after the transaction, or 0 if unknown" },
                         },
+                        required: ["date", "description", "amount", "type", "balance"],
                       },
-                      required: ["transactions"],
                     },
                   },
-                ],
+                  required: ["transactions"],
+                },
               },
             ],
-            tool_config: {
-              function_calling_config: { mode: "ANY", allowed_function_names: ["return_transactions"] },
-            },
-          }),
-        }
-      );
+          },
+        ],
+        tool_config: {
+          function_calling_config: { mode: "ANY", allowed_function_names: ["return_transactions"] },
+        },
+      });
 
-      if (!res.ok) {
-        if (res.status === 429) return { rows: [], error: "Too many requests. Please wait a moment and try again." };
-        if (res.status === 401 || res.status === 403)
-          return { rows: [], error: "AI service key is invalid or lacks access. Check GEMINI_API_KEY." };
-        const t = await res.text();
-        console.error("Gemini API error", res.status, t);
-        return { rows: [], error: `AI service error (${res.status}).` };
+      let res: Response | null = null;
+      for (const model of GEMINI_MODELS) {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "x-goog-api-key": apiKey,
+              "Content-Type": "application/json",
+            },
+            body,
+          }
+        );
+        if (res.status !== 404) break;
       }
+
+      if (!res || !res.ok) {
+        const status = res?.status ?? 0;
+        if (status === 429) return { rows: [], error: "Too many requests. Please wait a moment and try again." };
+        if (status === 401 || status === 403)
+          return {
+            rows: [],
+            error:
+              "Gemini rejected the API key. AI Studio 'AQ.' keys are short-lived — create a fresh key and save it as GEMINI_API_KEY.",
+          };
+        const t = res ? await res.text() : "";
+        console.error("Gemini API error", status, t);
+        return { rows: [], error: `AI service error (${status}).` };
+      }
+
 
       const json = await res.json();
       const call = json?.candidates?.[0]?.content?.parts?.find((p: any) => p.functionCall)?.functionCall;
