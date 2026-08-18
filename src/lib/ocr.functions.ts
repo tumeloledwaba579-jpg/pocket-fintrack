@@ -24,7 +24,8 @@ Amount must always be POSITIVE. Use "type" to indicate direction:
 Balance is the running balance after the transaction; use 0 if not visible.
 Description should be a clean human-readable merchant/payee name, without card numbers or reference codes.`;
 
-const GEMINI_MODEL = "gemini-3.5-flash";
+// Tried in order; a 404 (model not available for this key) falls through to the next.
+const GEMINI_MODELS = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-flash-latest"];
 
 export const extractTransactionsFromImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
