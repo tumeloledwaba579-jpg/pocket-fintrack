@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
-import { Upload, FileText, CheckCircle2, AlertCircle, FileBadge, Copy, Camera } from "lucide-react";
+import { Upload, FileText, CheckCircle2, AlertCircle, FileBadge, Copy, Camera, ScanLine } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import type { Account, Category } from "@/lib/finance";
 import { formatDate } from "@/lib/finance";
@@ -121,6 +121,26 @@ function dupKey(date: string, description: string, amount: number, type: string)
   return `${date}|${description.trim().toLowerCase()}|${Number(amount).toFixed(2)}|${type}`;
 }
 
+function ConfidenceBadge({ meta }: { meta?: { confidence?: number; fields: string[] } }) {
+  if (!meta) return <span className="text-muted-foreground">—</span>;
+  const pct = typeof meta.confidence === "number" ? Math.round(meta.confidence * 100) : null;
+  const low = (meta.confidence ?? 1) < 0.7 || meta.fields.length > 0;
+  const tone = low
+    ? "bg-accent/15 text-accent ring-accent/40"
+    : "bg-[color:var(--success)]/10 text-[color:var(--success)] ring-[color:var(--success)]/30";
+  return (
+    <span className="flex flex-col gap-0.5">
+      <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${tone}`}>
+        {low ? <AlertCircle className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+        {pct !== null ? `${pct}%` : low ? "Check" : "OK"}
+      </span>
+      {meta.fields.length > 0 && (
+        <span className="text-[10px] text-muted-foreground">check {meta.fields.join(", ")}</span>
+      )}
+    </span>
+  );
+}
+
 function ImportPage() {
   const { format: fmt } = useUserCurrency();
   const { user } = useAuth();
@@ -145,16 +165,22 @@ function ImportPage() {
   // Rows selected for bulk actions
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [bulkFreq, setBulkFreq] = useState<Frequency>("monthly");
+  // OCR confidence per data-row index (only set for AI-scanned images)
+  const [ocrMeta, setOcrMeta] = useState<Record<number, { confidence?: number; fields: string[] }>>({});
 
   function resetRowEdits() {
     setRecurringMarks({});
     setCategoryPicks({});
     setRemovedRows({});
     setSelectedRows(new Set());
+    setOcrMeta({});
   }
 
 
-  function loadBankRows(bankRows: BankRow[]) {
+  function loadBankRows(
+    bankRows: BankRow[],
+    meta?: Record<number, { confidence?: number; fields: string[] }>,
+  ) {
     const header = ["Date", "Description", "Amount"];
     const body = bankRows.map(r => [
       r.date,
@@ -167,6 +193,7 @@ function ImportPage() {
     setDefaultType("auto");
     setAutoMapped(true);
     resetRowEdits();
+    if (meta) setOcrMeta(meta);
   }
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -294,8 +321,19 @@ function ImportPage() {
         toast.error("No transactions found in this image.", { id: t });
         return;
       }
-      loadBankRows(result.rows as BankRow[]);
-      toast.success(`Found ${result.rows.length} transactions — please review before importing.`, { id: t });
+      const meta: Record<number, { confidence?: number; fields: string[] }> = {};
+      result.rows.forEach((r: any, idx: number) => {
+        meta[idx] = { confidence: r.confidence, fields: r.uncertainFields ?? [] };
+      });
+      loadBankRows(result.rows as BankRow[], meta);
+      const scores = result.rows
+        .map((r: any) => r.confidence)
+        .filter((c: any) => typeof c === "number");
+      const avg = scores.length ? scores.reduce((a: number, b: number) => a + b, 0) / scores.length : null;
+      toast.success(
+        `Found ${result.rows.length} transactions${avg !== null ? ` — ${Math.round(avg * 100)}% average confidence` : ""}. Please review the highlighted fields.`,
+        { id: t },
+      );
     } catch (err) {
       console.error(err);
       toast.error("Could not read the image. Try a clearer photo.", { id: t });
@@ -382,6 +420,15 @@ function ImportPage() {
   const autoCatCount = preview.filter(p => !p.error && !p.removed && p.categoryAuto).length;
   const uncategorizedCount = preview.filter(p => !p.error && !p.removed && !p.category).length;
   const removedCount = preview.filter(p => p.removed).length;
+  const ocrEntries = Object.entries(ocrMeta).filter(([i]) => !removedRows[Number(i)]);
+  const ocrCount = ocrEntries.length;
+  const ocrScores = ocrEntries
+    .map(([, m]) => m.confidence)
+    .filter((c): c is number => typeof c === "number");
+  const ocrAvg = ocrScores.length ? ocrScores.reduce((a, b) => a + b, 0) / ocrScores.length : null;
+  const ocrLowCount = ocrEntries.filter(
+    ([, m]) => (typeof m.confidence === "number" && m.confidence < 0.7) || m.fields.length > 0,
+  ).length;
   const validRows = preview.filter(p => !p.error && !p.removed && !(skipDuplicates && p.duplicate));
   const visibleRows = preview
     .map((p, i) => ({ p, i }))
@@ -594,6 +641,15 @@ function ImportPage() {
               {uncategorizedCount > 0 && (
                 <span>{uncategorizedCount} uncategorized</span>
               )}
+              {ocrCount > 0 && (
+                <span className="flex items-center gap-1.5">
+                  <ScanLine className="h-3.5 w-3.5" />
+                  AI scan {ocrAvg !== null ? `${Math.round(ocrAvg * 100)}% avg confidence` : "confidence"}
+                  {ocrLowCount > 0 && (
+                    <span className="text-accent">· {ocrLowCount} need{ocrLowCount === 1 ? "s" : ""} a check</span>
+                  )}
+                </span>
+              )}
               {removedCount > 0 && (
                 <span className="flex items-center gap-2">
                   {removedCount} removed
@@ -692,6 +748,7 @@ function ImportPage() {
                     <th className="px-3 py-2">Type</th>
                     <th className="px-3 py-2 text-right">Amount</th>
                     <th className="px-3 py-2">Recurring</th>
+                    {ocrCount > 0 && <th className="px-3 py-2">Confidence</th>}
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2" />
                   </tr>
@@ -701,6 +758,10 @@ function ImportPage() {
                     const disabled = !!p.error || (skipDuplicates && !!p.duplicate);
                     const freq = recurringMarks[i];
                     const typeCategories = (data?.categories ?? []).filter(c => c.kind === p.type);
+                    const m = ocrMeta[i];
+                    const flagged = (f: string) =>
+                      !!m && (m.fields.includes(f) || (typeof m.confidence === "number" && m.confidence < 0.5));
+                    const flagCls = "rounded-sm bg-accent/15 ring-1 ring-inset ring-accent/50";
                     return (
                     <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""} ${selectedRows.has(i) ? "bg-primary/5" : ""}`}>
                       <td className="px-3 py-2">
@@ -718,8 +779,16 @@ function ImportPage() {
                         />
                       </td>
 
-                      <td className="px-3 py-2 text-muted-foreground">{p.date ? formatDate(p.date) : "—"}</td>
-                      <td className="px-3 py-2">{p.description || "—"}</td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        <span className={flagged("date") ? `px-1 ${flagCls}` : ""} title={flagged("date") ? "Low confidence — please verify the date" : undefined}>
+                          {p.date ? formatDate(p.date) : "—"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className={flagged("description") ? `px-1 ${flagCls}` : ""} title={flagged("description") ? "Low confidence — please verify the description" : undefined}>
+                          {p.description || "—"}
+                        </span>
+                      </td>
                       <td className="px-3 py-2 text-xs">
                         <div className="flex items-center gap-1.5">
                           <Select
@@ -741,8 +810,16 @@ function ImportPage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-muted-foreground capitalize">{p.type}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{isNaN(p.amount) ? "—" : fmt(p.amount)}</td>
+                      <td className="px-3 py-2 text-muted-foreground capitalize">
+                        <span className={flagged("type") ? `px-1 ${flagCls}` : ""} title={flagged("type") ? "Low confidence — please verify income vs expense" : undefined}>
+                          {p.type}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        <span className={flagged("amount") ? `px-1 ${flagCls}` : ""} title={flagged("amount") ? "Low confidence — please verify the amount" : undefined}>
+                          {isNaN(p.amount) ? "—" : fmt(p.amount)}
+                        </span>
+                      </td>
                       <td className="px-3 py-2 text-xs">
                         <div className="flex items-center gap-1.5">
                           <input
@@ -777,6 +854,11 @@ function ImportPage() {
                           )}
                         </div>
                       </td>
+                      {ocrCount > 0 && (
+                        <td className="px-3 py-2 text-xs">
+                          <ConfidenceBadge meta={m} />
+                        </td>
+                      )}
                       <td className="px-3 py-2 text-xs">
                         {p.error
                           ? <span className="text-destructive">{p.error}</span>

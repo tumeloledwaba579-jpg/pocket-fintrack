@@ -8,6 +8,10 @@ export type OcrRow = {
   amount: number;
   type: "income" | "expense";
   balance: number;
+  /** Model self-reported confidence for this row, 0-1. */
+  confidence?: number;
+  /** Fields the model was unsure about, e.g. ["date","amount"]. */
+  uncertainFields?: string[];
 };
 
 const InputSchema = z.object({
@@ -23,6 +27,10 @@ Amount must always be POSITIVE. Use "type" to indicate direction:
 - "income" for money in / credits / deposits / positive amounts
 Balance is the running balance after the transaction; use 0 if not visible.
 Description should be a clean human-readable merchant/payee name, without card numbers or reference codes.
+For every transaction also report how confident you are:
+- "confidence": a number between 0 and 1 for the whole row (1 = the text was perfectly legible, below 0.7 = blurry, cropped, guessed or inferred).
+- "uncertain_fields": the list of fields you were not sure about ("date", "description", "amount", "type", "balance"). Empty array when everything was clearly legible.
+Never inflate confidence — an honest low score helps the user verify.
 Always answer by calling the return_transactions tool.`;
 
 // Tried in order; a 404/400 (model unavailable for this key) falls through to the next.
@@ -49,8 +57,20 @@ const TOOL = {
                 type: "number",
                 description: "Running balance after the transaction, or 0 if unknown",
               },
+              confidence: {
+                type: "number",
+                description: "How confident you are in this row, between 0 and 1",
+              },
+              uncertain_fields: {
+                type: "array",
+                description: "Fields you were unsure about",
+                items: {
+                  type: "string",
+                  enum: ["date", "description", "amount", "type", "balance"],
+                },
+              },
             },
-            required: ["date", "description", "amount", "type", "balance"],
+            required: ["date", "description", "amount", "type", "balance", "confidence", "uncertain_fields"],
           },
         },
       },
@@ -137,6 +157,17 @@ export const extractTransactionsFromImage = createServerFn({ method: "POST" })
           amount: Math.abs(Number(r.amount) || 0),
           type: r.type === "income" ? "income" : "expense",
           balance: Number(r.balance) || 0,
+          confidence:
+            typeof r.confidence === "number" && isFinite(r.confidence)
+              ? Math.max(0, Math.min(1, r.confidence))
+              : undefined,
+          uncertainFields: Array.isArray(r.uncertain_fields)
+            ? r.uncertain_fields
+                .map((f: any) => String(f))
+                .filter((f: string) =>
+                  ["date", "description", "amount", "type", "balance"].includes(f),
+                )
+            : [],
         }))
         .filter((r: OcrRow) => r.date && r.description && r.amount > 0);
 
