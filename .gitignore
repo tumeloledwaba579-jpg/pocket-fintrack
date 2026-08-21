@@ -15,10 +15,10 @@ dist-ssr
 .tanstack/**
 .nitro
 *.local
-
+.env
 # Wrangler / Cloudflare
 .wrangler/
-.dev.vars
+.dev.vars.example
 
 # Editor directories and files
 .vscode/*
