@@ -103,7 +103,10 @@ export const extractTransactionsFromImage = createServerFn({ method: "POST" })
       const json = await res.json();
       const call = json?.choices?.[0]?.message?.tool_calls?.[0];
       const argsStr = call?.function?.arguments;
-      if (!argsStr) return { rows: [], error: "Could not read transactions from the image." };
+      if (!argsStr) {
+        console.error("Mistral returned no tool call. Full response:", JSON.stringify(json, null, 2));
+        return { rows: [], error: "Could not read transactions from the image." };
+      }
 
       const parsed = JSON.parse(argsStr);
       const raw = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
