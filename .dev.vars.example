@@ -3,4 +3,4 @@
 # NOTE: server functions read process.env inside the Worker — values in `.env`
 # are NOT visible there. Only `.dev.vars` (or real shell env vars) are.
 
-MISTRAL_API_KEY=your_mistral_key_here
+MISTRAL_API_KEY="TREgICWj2ytwOGxDpM5Q5rWbnandC71O"
