@@ -1,182 +1,181 @@
-import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { createFileRoute, redirect, useNavigate, Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "sonner";
 
-export type OcrRow = {
-  date: string;
-  description: string;
-  amount: number;
-  type: "income" | "expense";
-  balance: number;
-  /** Model self-reported confidence for this row, 0-1. */
-  confidence?: number;
-  /** Fields the model was unsure about, e.g. ["date","amount"]. */
-  uncertainFields?: string[];
-};
-
-const InputSchema = z.object({
-  imageBase64: z.string().min(100).max(12_000_000), // ~9MB base64
-  mimeType: z.string().regex(/^image\/(png|jpe?g|webp|gif|heic|heif)$/i),
+export const Route = createFileRoute("/auth")({
+  beforeLoad: async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) throw redirect({ to: "/dashboard" });
+  },
+  component: AuthPage,
+  head: () => ({ meta: [{ title: "Sign in — Smart Money" }] }),
 });
 
-const SYSTEM_PROMPT = `You extract transactions from a photo or screenshot of a bank statement.
-Return only real posted transactions visible in the image. Skip headers, totals, available balance, and pending items.
-Dates must be ISO format YYYY-MM-DD. If the year is not visible, infer from context or use the current year.
-Amount must always be POSITIVE. Use "type" to indicate direction:
-- "expense" for money out / debits / withdrawals / negative amounts
-- "income" for money in / credits / deposits / positive amounts
-Balance is the running balance after the transaction; use 0 if not visible.
-Description should be a clean human-readable merchant/payee name, without card numbers or reference codes.
-For every transaction also report how confident you are:
-- "confidence": a number between 0 and 1 for the whole row (1 = the text was perfectly legible, below 0.7 = blurry, cropped, guessed or inferred).
-- "uncertain_fields": the list of fields you were not sure about ("date", "description", "amount", "type", "balance"). Empty array when everything was clearly legible.
-Never inflate confidence — an honest low score helps the user verify.
-Always answer by calling the return_transactions tool.`;
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+      <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.4-1.66 4.1-5.5 4.1-3.32 0-6.02-2.75-6.02-6.15S8.68 5.9 12 5.9c1.88 0 3.14.8 3.86 1.5l2.63-2.53C16.86 3.3 14.66 2.3 12 2.3 6.9 2.3 2.8 6.4 2.8 11.5S6.9 20.7 12 20.7c6.94 0 9.2-4.87 9.2-7.4 0-.5-.05-.88-.12-1.25H12z"/>
+    </svg>
+  );
+}
 
-// Tried in order; a 404/400 (model unavailable for this key) falls through to the next.
-const MISTRAL_MODELS = ["pixtral-large-latest", "mistral-medium-latest", "pixtral-12b-2409"];
+function AppleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden fill="currentColor">
+      <path d="M16.365 1.43c0 1.14-.42 2.23-1.24 3.06-.86.88-2.3 1.56-3.4 1.47-.14-1.13.44-2.28 1.22-3.06.9-.88 2.44-1.55 3.42-1.47zM20.5 17.06c-.57 1.32-.84 1.9-1.58 3.06-1.02 1.62-2.46 3.65-4.25 3.66-1.6.02-2-1.03-4.17-1.02-2.17.01-2.62 1.04-4.21 1.03-1.79-.02-3.15-1.85-4.17-3.47C.36 16.7-.16 12.03 1.55 9.66 2.77 7.97 4.66 6.99 6.44 6.99c1.82 0 2.97 1 4.47 1 1.46 0 2.35-1 4.45-1 1.6 0 3.29.87 4.5 2.37-3.96 2.17-3.32 7.83.64 9.5z"/>
+    </svg>
+  );
+}
 
-const TOOL = {
-  type: "function",
-  function: {
-    name: "return_transactions",
-    description: "Return the list of transactions extracted from the bank statement image.",
-    parameters: {
-      type: "object",
-      properties: {
-        transactions: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              date: { type: "string", description: "ISO date YYYY-MM-DD" },
-              description: { type: "string" },
-              amount: { type: "number", description: "Always positive" },
-              type: { type: "string", enum: ["income", "expense"] },
-              balance: {
-                type: "number",
-                description: "Running balance after the transaction, or 0 if unknown",
-              },
-              confidence: {
-                type: "number",
-                description: "How confident you are in this row, between 0 and 1",
-              },
-              uncertain_fields: {
-                type: "array",
-                description: "Fields you were unsure about",
-                items: {
-                  type: "string",
-                  enum: ["date", "description", "amount", "type", "balance"],
-                },
-              },
-            },
-            required: ["date", "description", "amount", "type", "balance", "confidence", "uncertain_fields"],
-          },
-        },
+function AuthPage() {
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState<"google" | "apple" | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+
+  async function oauth(provider: "google" | "apple") {
+    setOauthLoading(provider);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: `${window.location.origin}/dashboard`,
       },
-      required: ["transactions"],
-    },
-  },
-} as const;
-
-export const extractTransactionsFromImage = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input) => InputSchema.parse(input))
-  .handler(async ({ data }) => {
-    const apiKey = process.env["MISTRAL_API_KEY"];
-    if (!apiKey) {
-      return { rows: [] as OcrRow[], error: "AI service is not configured." };
+    });
+    if (error) {
+      setOauthLoading(null);
+      toast.error(error.message ?? `Could not sign in with ${provider}`);
+      return;
     }
+    // On success, Supabase redirects the browser to the provider — this component unmounts here.
+  }
 
-    try {
-      const dataUrl = `data:${data.mimeType};base64,${data.imageBase64}`;
+  async function signIn(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setLoading(false);
+    if (error) return toast.error(error.message);
+    toast.success("Welcome back");
+    navigate({ to: "/dashboard" });
+  }
 
-      let res: Response | null = null;
-      for (const model of MISTRAL_MODELS) {
-        res = await fetch("https://api.mistral.ai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: "system", content: SYSTEM_PROMPT },
-              {
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: "Extract every visible transaction from this bank statement image.",
-                  },
-                  { type: "image_url", image_url: dataUrl },
-                ],
-              },
-            ],
-            tools: [TOOL],
-            tool_choice: "any",
-          }),
-        });
-        if (res.status !== 404 && res.status !== 400) break;
-      }
+  async function signUp(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/dashboard`,
+        data: { full_name: fullName },
+      },
+    });
+    setLoading(false);
+    if (error) return toast.error(error.message);
+    toast.success("Account created — check your email to confirm.");
+  }
 
-      if (!res || !res.ok) {
-        const status = res?.status ?? 0;
-        if (status === 429)
-          return { rows: [], error: "Too many requests. Please wait a moment and try again." };
-        if (status === 401 || status === 403)
-          return {
-            rows: [],
-            error:
-              "Mistral rejected the API key. Create a key at console.mistral.ai and save it as MISTRAL_API_KEY.",
-          };
-        const t = res ? await res.text() : "";
-        console.error("Mistral API error", status, t);
-        return { rows: [], error: `AI service error (${status}).` };
-      }
+  const providerButtons = (
+    <div className="space-y-2">
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full"
+        disabled={oauthLoading !== null}
+        onClick={() => oauth("google")}
+      >
+        <GoogleIcon />
+        <span className="ml-2">Continue with Google</span>
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full"
+        disabled={oauthLoading !== null}
+        onClick={() => oauth("apple")}
+      >
+        <AppleIcon />
+        <span className="ml-2">Continue with Apple</span>
+      </Button>
+    </div>
+  );
 
-      const json = await res.json();
-      const call = json?.choices?.[0]?.message?.tool_calls?.[0];
-      let args: any = null;
-      if (call?.function?.arguments) {
-        args =
-          typeof call.function.arguments === "string"
-            ? JSON.parse(call.function.arguments)
-            : call.function.arguments;
-      }
-      if (!args) return { rows: [], error: "Could not read transactions from the image." };
+  const divider = (
+    <div className="my-4 flex items-center gap-3">
+      <div className="h-px flex-1 bg-border" />
+      <span className="text-xs uppercase tracking-wider text-muted-foreground">or email</span>
+      <div className="h-px flex-1 bg-border" />
+    </div>
+  );
 
-      const raw = Array.isArray(args.transactions) ? args.transactions : [];
-
-      const rows: OcrRow[] = raw
-        .map((r: any) => ({
-          date: String(r.date ?? "").slice(0, 10),
-          description: String(r.description ?? "").trim(),
-          amount: Math.abs(Number(r.amount) || 0),
-          type: r.type === "income" ? "income" : "expense",
-          balance: Number(r.balance) || 0,
-          confidence:
-            typeof r.confidence === "number" && isFinite(r.confidence)
-              ? Math.max(0, Math.min(1, r.confidence))
-              : undefined,
-          uncertainFields: Array.isArray(r.uncertain_fields)
-            ? r.uncertain_fields
-                .map((f: any) => String(f))
-                .filter((f: string) =>
-                  ["date", "description", "amount", "type", "balance"].includes(f),
-                )
-            : [],
-        }))
-        .filter((r: OcrRow) => r.date && r.description && r.amount > 0);
-
-      return { rows, error: null };
-    } catch (err) {
-      console.error("OCR extract failed", err);
-      return {
-        rows: [] as OcrRow[],
-        error: "Failed to read the image. Try a clearer photo or screenshot.",
-      };
-    }
-  });
+  return (
+    <div className="grid min-h-screen place-items-center bg-muted/40 px-4">
+      <div className="w-full max-w-md">
+        <Link to="/" className="mb-6 flex items-center justify-center gap-2">
+          <div className="grid h-8 w-8 place-items-center rounded-md bg-primary text-primary-foreground font-serif font-semibold text-xs tracking-tight">SM</div>
+          <span className="font-serif text-lg font-semibold">Smart Money</span>
+        </Link>
+        <Card>
+          <CardHeader>
+            <CardTitle className="font-serif">Welcome</CardTitle>
+            <CardDescription>Sign in or create an account to continue.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Tabs defaultValue="signin">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="signin">Sign in</TabsTrigger>
+                <TabsTrigger value="signup">Sign up</TabsTrigger>
+              </TabsList>
+              <TabsContent value="signin">
+                <div className="pt-4">
+                  {providerButtons}
+                  {divider}
+                  <form onSubmit={signIn} className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="si-email">Email</Label>
+                      <Input id="si-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="si-pw">Password</Label>
+                      <Input id="si-pw" type="password" required value={password} onChange={e => setPassword(e.target.value)} />
+                    </div>
+                    <Button type="submit" className="w-full" disabled={loading}>Sign in</Button>
+                  </form>
+                </div>
+              </TabsContent>
+              <TabsContent value="signup">
+                <div className="pt-4">
+                  {providerButtons}
+                  {divider}
+                  <form onSubmit={signUp} className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="su-name">Full name</Label>
+                      <Input id="su-name" required value={fullName} onChange={e => setFullName(e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="su-email">Email</Label>
+                      <Input id="su-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="su-pw">Password</Label>
+                      <Input id="su-pw" type="password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)} />
+                    </div>
+                    <Button type="submit" className="w-full" disabled={loading}>Create account</Button>
+                  </form>
+                </div>
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
