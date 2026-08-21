@@ -1,0 +1,6 @@
+# Local server-side secrets for `vite dev` (Cloudflare Workers runtime).
+# Copy to `.dev.vars` (git-ignored) and fill in real values.
+# NOTE: server functions read process.env inside the Worker — values in `.env`
+# are NOT visible there. Only `.dev.vars` (or real shell env vars) are.
+
+MISTRAL_API_KEY=your_mistral_key_here
