@@ -10,13 +10,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
-import { Upload, FileText, CheckCircle2, AlertCircle, FileBadge, Copy, Camera, ScanLine } from "lucide-react";
-import { useServerFn } from "@tanstack/react-start";
+import { Upload, FileText, CheckCircle2, AlertCircle, FileBadge, Copy } from "lucide-react";
 import type { Account, Category } from "@/lib/finance";
 import { formatDate } from "@/lib/finance";
 import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, parseFnbCsvText, looksLikeFnbCsv, type BankRow } from "@/lib/bank-pdf";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
-import { extractTransactionsFromImage } from "@/lib/ocr.functions";
 import { advance, type Frequency } from "@/lib/recurring";
 import { Repeat, Trash2 } from "lucide-react";
 
@@ -86,14 +84,11 @@ function parseAmount(raw: string): number {
 function normalizeDate(raw: string): string | null {
   const t = raw.trim();
   if (!t) return null;
-  // ISO YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
-  // D/M/Y or M/D/Y
   const m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
   if (m) {
     let [, a, b, y] = m;
     if (y.length === 2) y = "20" + y;
-    // assume D/M/Y (most bank statements)
     const day = a.padStart(2, "0"), mo = b.padStart(2, "0");
     return `${y}-${mo}-${day}`;
   }
@@ -121,31 +116,10 @@ function dupKey(date: string, description: string, amount: number, type: string)
   return `${date}|${description.trim().toLowerCase()}|${Number(amount).toFixed(2)}|${type}`;
 }
 
-function ConfidenceBadge({ meta }: { meta?: { confidence?: number; fields: string[] } }) {
-  if (!meta) return <span className="text-muted-foreground">—</span>;
-  const pct = typeof meta.confidence === "number" ? Math.round(meta.confidence * 100) : null;
-  const low = (meta.confidence ?? 1) < 0.7 || meta.fields.length > 0;
-  const tone = low
-    ? "bg-accent/15 text-accent ring-accent/40"
-    : "bg-[color:var(--success)]/10 text-[color:var(--success)] ring-[color:var(--success)]/30";
-  return (
-    <span className="flex flex-col gap-0.5">
-      <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${tone}`}>
-        {low ? <AlertCircle className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
-        {pct !== null ? `${pct}%` : low ? "Check" : "OK"}
-      </span>
-      {meta.fields.length > 0 && (
-        <span className="text-[10px] text-muted-foreground">check {meta.fields.join(", ")}</span>
-      )}
-    </span>
-  );
-}
-
 function ImportPage() {
   const { format: fmt } = useUserCurrency();
   const { user } = useAuth();
   const qc = useQueryClient();
-  const ocrExtract = useServerFn(extractTransactionsFromImage);
   const { data } = useQuery({ queryKey: ["import-refs"], queryFn: fetchRefs });
   const [rows, setRows] = useState<string[][]>([]);
   const [hasHeader, setHasHeader] = useState(true);
@@ -156,31 +130,20 @@ function ImportPage() {
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [autoCategorize, setAutoCategorize] = useState(true);
   const [autoMapped, setAutoMapped] = useState(false);
-  // Per-row recurring marks: dedup-key -> frequency
   const [recurringMarks, setRecurringMarks] = useState<Record<number, Frequency>>({});
-  // Manual per-row category picks (row index -> category id, "" = none)
   const [categoryPicks, setCategoryPicks] = useState<Record<number, string>>({});
-  // Rows the user removed before importing
   const [removedRows, setRemovedRows] = useState<Record<number, true>>({});
-  // Rows selected for bulk actions
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [bulkFreq, setBulkFreq] = useState<Frequency>("monthly");
-  // OCR confidence per data-row index (only set for AI-scanned images)
-  const [ocrMeta, setOcrMeta] = useState<Record<number, { confidence?: number; fields: string[] }>>({});
 
   function resetRowEdits() {
     setRecurringMarks({});
     setCategoryPicks({});
     setRemovedRows({});
     setSelectedRows(new Set());
-    setOcrMeta({});
   }
 
-
-  function loadBankRows(
-    bankRows: BankRow[],
-    meta?: Record<number, { confidence?: number; fields: string[] }>,
-  ) {
+  function loadBankRows(bankRows: BankRow[]) {
     const header = ["Date", "Description", "Amount"];
     const body = bankRows.map(r => [
       r.date,
@@ -193,7 +156,6 @@ function ImportPage() {
     setDefaultType("auto");
     setAutoMapped(true);
     resetRowEdits();
-    if (meta) setOcrMeta(meta);
   }
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -202,8 +164,6 @@ function ImportPage() {
     const reader = new FileReader();
     reader.onload = () => {
       const text = String(reader.result ?? "");
-      // Auto-detect bank statement CSVs and parse them like the PDF
-      // (column mapping is fully automatic and the count matches the PDF).
       if (looksLikeFnbCsv(text)) {
         const bankRows = parseFnbCsvText(text);
         if (bankRows.length === 0) return toast.error("No transactions found in this statement");
@@ -253,96 +213,6 @@ function ImportPage() {
     }
   }
 
-
-  async function downscaleImage(file: File, maxDim = 2000, quality = 0.85): Promise<{ base64: string; mimeType: string }> {
-    // HEIC and other formats the browser can't decode → send original bytes.
-    const canDecode = /^image\/(png|jpe?g|webp|gif)$/i.test(file.type);
-    if (!canDecode) {
-      const base64 = await fileToBase64(file);
-      return { base64, mimeType: file.type || "image/jpeg" };
-    }
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const fr = new FileReader();
-      fr.onload = () => resolve(String(fr.result ?? ""));
-      fr.onerror = () => reject(fr.error);
-      fr.readAsDataURL(file);
-    });
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error("decode failed"));
-      i.src = dataUrl;
-    });
-    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-    const w = Math.round(img.width * scale);
-    const h = Math.round(img.height * scale);
-    const canvas = document.createElement("canvas");
-    canvas.width = w; canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-      return { base64, mimeType: file.type };
-    }
-    ctx.drawImage(img, 0, 0, w, h);
-    const out = canvas.toDataURL("image/jpeg", quality);
-    return { base64: out.slice(out.indexOf(",") + 1), mimeType: "image/jpeg" };
-  }
-
-  function fileToBase64(file: File) {
-    return new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const r = String(reader.result ?? "");
-        const idx = r.indexOf(",");
-        resolve(idx >= 0 ? r.slice(idx + 1) : r);
-      };
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function onImageFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-      toast.error("Image is too large (max 25MB).");
-      e.target.value = "";
-      return;
-    }
-    const t = toast.loading("Reading statement with AI…");
-    try {
-      const { base64, mimeType } = await downscaleImage(file);
-      const result = await ocrExtract({ data: { imageBase64: base64, mimeType } });
-      if (result.error) {
-        toast.error(result.error, { id: t });
-        return;
-      }
-      if (!result.rows || result.rows.length === 0) {
-        toast.error("No transactions found in this image.", { id: t });
-        return;
-      }
-      const meta: Record<number, { confidence?: number; fields: string[] }> = {};
-      result.rows.forEach((r: any, idx: number) => {
-        meta[idx] = { confidence: r.confidence, fields: r.uncertainFields ?? [] };
-      });
-      loadBankRows(result.rows as BankRow[], meta);
-      const scores = result.rows
-        .map((r: any) => r.confidence)
-        .filter((c: any) => typeof c === "number");
-      const avg = scores.length ? scores.reduce((a: number, b: number) => a + b, 0) / scores.length : null;
-      toast.success(
-        `Found ${result.rows.length} transactions${avg !== null ? ` — ${Math.round(avg * 100)}% average confidence` : ""}. Please review the highlighted fields.`,
-        { id: t },
-      );
-    } catch (err) {
-      console.error(err);
-      toast.error("Could not read the image. Try a clearer photo.", { id: t });
-    } finally {
-      e.target.value = "";
-    }
-  }
-
-
   const dataRows = useMemo(() => (hasHeader ? rows.slice(1) : rows), [rows, hasHeader]);
   const headers = useMemo(() => (hasHeader && rows[0]) ? rows[0] : (rows[0]?.map((_, i) => `Column ${i + 1}`) ?? []), [rows, hasHeader]);
 
@@ -371,8 +241,6 @@ function ImportPage() {
       const categoryName = get("category").trim();
       let cat = categoryName ? catByName.get(categoryName.toLowerCase()) : undefined;
       let categoryAuto = false;
-      // Auto-assign a sensible default category by user rules (then built-in
-      // keywords) when none is provided.
       if (!cat && autoCategorize && description && data) {
         const match = matchCategoryId(description, type, data.rules, data.categories);
         if (match) {
@@ -380,7 +248,6 @@ function ImportPage() {
           if (cat) categoryAuto = true;
         }
       }
-      // A manual pick by the user always wins.
       const pick = categoryPicks[rowIndex];
       if (pick !== undefined) {
         const picked = pick ? (data?.categories ?? []).find(c => c.id === pick) : undefined;
@@ -420,15 +287,6 @@ function ImportPage() {
   const autoCatCount = preview.filter(p => !p.error && !p.removed && p.categoryAuto).length;
   const uncategorizedCount = preview.filter(p => !p.error && !p.removed && !p.category).length;
   const removedCount = preview.filter(p => p.removed).length;
-  const ocrEntries = Object.entries(ocrMeta).filter(([i]) => !removedRows[Number(i)]);
-  const ocrCount = ocrEntries.length;
-  const ocrScores = ocrEntries
-    .map(([, m]) => m.confidence)
-    .filter((c): c is number => typeof c === "number");
-  const ocrAvg = ocrScores.length ? ocrScores.reduce((a, b) => a + b, 0) / ocrScores.length : null;
-  const ocrLowCount = ocrEntries.filter(
-    ([, m]) => (typeof m.confidence === "number" && m.confidence < 0.7) || m.fields.length > 0,
-  ).length;
   const validRows = preview.filter(p => !p.error && !p.removed && !(skipDuplicates && p.duplicate));
   const visibleRows = preview
     .map((p, i) => ({ p, i }))
@@ -453,7 +311,6 @@ function ImportPage() {
       notes: p.notes ?? null,
     }));
 
-    // batch in chunks of 500
     let inserted = 0;
     for (let i = 0; i < payload.length; i += 500) {
       const chunk = payload.slice(i, i + 500);
@@ -465,7 +322,6 @@ function ImportPage() {
       inserted += chunk.length;
     }
 
-    // Create recurring schedules for any rows the user marked as recurring.
     const recurringPayload = preview
       .map((p, idx) => ({ p, idx, freq: recurringMarks[idx] }))
       .filter(({ p, freq }) => !!freq && !p.error && !p.removed && !(skipDuplicates && p.duplicate))
@@ -507,13 +363,13 @@ function ImportPage() {
     <div className="space-y-6">
       <div>
         <h1 className="font-serif text-2xl font-semibold sm:text-3xl">Import transactions</h1>
-        <p className="text-sm text-muted-foreground">Upload a CSV, PDF, or photo of a bank statement.</p>
+        <p className="text-sm text-muted-foreground">Upload a CSV or PDF bank statement.</p>
       </div>
 
       <Card>
         <CardHeader><CardTitle className="font-serif">1. Upload statement</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-dashed border-border bg-muted/40 px-4 py-3 text-sm hover:bg-muted">
               <Upload className="h-4 w-4 shrink-0" />
               <span className="truncate">Choose CSV file…</span>
@@ -524,11 +380,6 @@ function ImportPage() {
               <span className="truncate">Choose PDF bank statement…</span>
               <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={onPdfFile} />
             </label>
-            <label className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-dashed border-border bg-muted/40 px-4 py-3 text-sm hover:bg-muted">
-              <Camera className="h-4 w-4 shrink-0" />
-              <span className="truncate">Photo or screenshot…</span>
-              <input type="file" accept="image/*" className="hidden" onChange={onImageFile} />
-            </label>
           </div>
           {rows.length > 0 && (
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -536,7 +387,7 @@ function ImportPage() {
             </span>
           )}
           <p className="text-xs text-muted-foreground">
-            CSV and PDF import is tuned for Capitec-style statements. Photos and screenshots are read with AI — please review every row before importing, and blur any card numbers first.
+            CSV and PDF import is tuned for Capitec-style statements.
           </p>
 
           {rows.length > 0 && (
@@ -641,15 +492,6 @@ function ImportPage() {
               {uncategorizedCount > 0 && (
                 <span>{uncategorizedCount} uncategorized</span>
               )}
-              {ocrCount > 0 && (
-                <span className="flex items-center gap-1.5">
-                  <ScanLine className="h-3.5 w-3.5" />
-                  AI scan {ocrAvg !== null ? `${Math.round(ocrAvg * 100)}% avg confidence` : "confidence"}
-                  {ocrLowCount > 0 && (
-                    <span className="text-accent">· {ocrLowCount} need{ocrLowCount === 1 ? "s" : ""} a check</span>
-                  )}
-                </span>
-              )}
               {removedCount > 0 && (
                 <span className="flex items-center gap-2">
                   {removedCount} removed
@@ -748,7 +590,6 @@ function ImportPage() {
                     <th className="px-3 py-2">Type</th>
                     <th className="px-3 py-2 text-right">Amount</th>
                     <th className="px-3 py-2">Recurring</th>
-                    {ocrCount > 0 && <th className="px-3 py-2">Confidence</th>}
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2" />
                   </tr>
@@ -758,10 +599,6 @@ function ImportPage() {
                     const disabled = !!p.error || (skipDuplicates && !!p.duplicate);
                     const freq = recurringMarks[i];
                     const typeCategories = (data?.categories ?? []).filter(c => c.kind === p.type);
-                    const m = ocrMeta[i];
-                    const flagged = (f: string) =>
-                      !!m && (m.fields.includes(f) || (typeof m.confidence === "number" && m.confidence < 0.5));
-                    const flagCls = "rounded-sm bg-accent/15 ring-1 ring-inset ring-accent/50";
                     return (
                     <tr key={i} className={`border-b border-border last:border-0 ${p.duplicate && skipDuplicates ? "opacity-50" : ""} ${selectedRows.has(i) ? "bg-primary/5" : ""}`}>
                       <td className="px-3 py-2">
@@ -780,14 +617,10 @@ function ImportPage() {
                       </td>
 
                       <td className="px-3 py-2 text-muted-foreground">
-                        <span className={flagged("date") ? `px-1 ${flagCls}` : ""} title={flagged("date") ? "Low confidence — please verify the date" : undefined}>
-                          {p.date ? formatDate(p.date) : "—"}
-                        </span>
+                        {p.date ? formatDate(p.date) : "—"}
                       </td>
                       <td className="px-3 py-2">
-                        <span className={flagged("description") ? `px-1 ${flagCls}` : ""} title={flagged("description") ? "Low confidence — please verify the description" : undefined}>
-                          {p.description || "—"}
-                        </span>
+                        {p.description || "—"}
                       </td>
                       <td className="px-3 py-2 text-xs">
                         <div className="flex items-center gap-1.5">
@@ -811,14 +644,10 @@ function ImportPage() {
                         </div>
                       </td>
                       <td className="px-3 py-2 text-muted-foreground capitalize">
-                        <span className={flagged("type") ? `px-1 ${flagCls}` : ""} title={flagged("type") ? "Low confidence — please verify income vs expense" : undefined}>
-                          {p.type}
-                        </span>
+                        {p.type}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        <span className={flagged("amount") ? `px-1 ${flagCls}` : ""} title={flagged("amount") ? "Low confidence — please verify the amount" : undefined}>
-                          {isNaN(p.amount) ? "—" : fmt(p.amount)}
-                        </span>
+                        {isNaN(p.amount) ? "—" : fmt(p.amount)}
                       </td>
                       <td className="px-3 py-2 text-xs">
                         <div className="flex items-center gap-1.5">
@@ -854,11 +683,6 @@ function ImportPage() {
                           )}
                         </div>
                       </td>
-                      {ocrCount > 0 && (
-                        <td className="px-3 py-2 text-xs">
-                          <ConfidenceBadge meta={m} />
-                        </td>
-                      )}
                       <td className="px-3 py-2 text-xs">
                         {p.error
                           ? <span className="text-destructive">{p.error}</span>
