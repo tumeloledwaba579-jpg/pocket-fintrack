@@ -153,23 +153,53 @@ against `accounts` inside `account_shares`'s own policy.)
 - **`listAccountShares` listed all 200 users to find a handful of
   emails.** Switched to looking up only the specific shared user IDs.
 
-## Left as-is, lower priority
+## Also fixed: sharing extended to holdings and recurring_transactions
 
-- **`can_access_account` / `can_edit_account` are callable directly**
-  via `/rest/v1/rpc/...` by any authenticated user (flagged by
-  Supabase's linter). Unlike `rls_auto_enable`, these genuinely can be
-  called this way. The practical risk is low — they only return a
-  boolean and require already knowing a target account's UUID — but
-  the cleaner fix is moving them into a non-exposed `private` schema
-  (the same pattern used for dl interiors' `has_role`) while keeping
-  their `EXECUTE` grant intact for `authenticated` (RLS policies
-  evaluate as the querying role, so revoking `EXECUTE` outright would
-  break sharing entirely, not just close the RPC). Not done yet since
-  it requires re-pointing every policy that references them, and this
-  audit already touched this exact area twice today (see recursion bug
-  #3) — worth doing as its own careful, isolated change.
-- **Leaked password protection disabled** (Supabase Auth setting) —
-  same low-urgency item as dl interiors' equivalent finding.
+`budgets`, `goals`, `categories`, and `category_rules` have **no
+`account_id` column at all** — they're purely personal concepts (a
+budget or goal belongs to a person, not one bank account), so there's
+genuinely nothing to extend there. That's correct design, not a gap.
+
+`holdings` and `recurring_transactions` **do** have `account_id`, with
+the exact same shape and the exact same theft/reassignment risk that
+`transactions` had. Extended the identical pattern to both — a shared
+"select" policy using `can_access_account`, insert/update requiring
+`can_edit_account`, and the same guard-trigger protection against
+moving a row into an account you don't control or re-attributing it to
+yourself. Verified with the same style of adversarial test (viewer can
+see but not edit, editor can edit legitimately but not steal, stranger
+gets nothing). The three near-identical trigger functions were also
+merged into one shared `tg_guard_account_scoped_update()`.
+
+**Known remaining limitation (by design, not a bug):**
+`postDueRecurringTransactions()` (in `src/lib/recurring.ts`) only posts
+overdue recurring transactions for the *calling* user's own
+`user_id`, even for a shared account. If only a collaborator ever logs
+in, the account owner's overdue recurring transactions on that shared
+account won't auto-post. Left as-is since "should a collaborator's
+session be able to trigger posting on the owner's behalf" is a product
+decision, not something to change silently as a security fix.
+
+## Also fixed: the two directly-callable helper functions
+
+`can_access_account` / `can_edit_account` were moved from `public` into
+a new `private` schema (not exposed by PostgREST), the same pattern
+already used for dl interiors' `has_role`. This closes the
+`/rest/v1/rpc/can_access_account` / `can_edit_account` HTTP surface the
+linter flagged, without touching any of the ten policies that use
+them — Postgres policies reference functions by internal ID, not by
+schema-qualified name, so moving schema doesn't require redefining any
+policy, and the `EXECUTE` grant to `authenticated` (which RLS
+evaluation itself depends on) is unaffected by the move. Verified
+sharing still works correctly after the move.
+
+## Left open — needs a dashboard click, not code
+
+- **Leaked password protection disabled** (Supabase Auth setting,
+  checks new passwords against HaveIBeenPwned) — no API/MCP tool
+  covers Auth configuration for this project, same as dl interiors'
+  equivalent finding. Authentication → Providers → Email, in the
+  Supabase dashboard for this project.
 
 ## How this was tested
 
