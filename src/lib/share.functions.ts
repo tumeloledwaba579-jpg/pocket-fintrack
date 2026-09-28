@@ -3,6 +3,24 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
+// The Supabase admin API has no "get user by email", so we page through users.
+// (Previously this only looked at the first 200 users, so sharing silently
+// stopped working for everyone past user #200.)
+// If the user base ever gets large, replace this with an indexed SQL lookup
+// exposed only to the service role.
+async function findUserByEmail(email: string) {
+  const target = email.toLowerCase();
+  const perPage = 1000;
+  for (let page = 1; page <= 50; page++) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
+    if (error) throw new Error(error.message);
+    const hit = data.users.find((u) => u.email?.toLowerCase() === target);
+    if (hit) return hit;
+    if (data.users.length < perPage) return null;
+  }
+  return null;
+}
+
 export const shareAccountByEmail = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
@@ -25,16 +43,14 @@ export const shareAccountByEmail = createServerFn({ method: "POST" })
     if (!acc || acc.user_id !== userId) throw new Error("You don't own this account.");
 
     // find the recipient via admin lookup
-    const { data: list, error: listErr } = await supabaseAdmin.auth.admin.listUsers({
-      page: 1,
-      perPage: 200,
-    });
-    if (listErr) throw new Error(listErr.message);
-    const recipient = list.users.find(
-      (u) => u.email?.toLowerCase() === data.email.toLowerCase(),
-    );
+    const recipient = await findUserByEmail(data.email);
     if (!recipient) throw new Error("No user with that email. Ask them to sign up first.");
     if (recipient.id === userId) throw new Error("You already own this account.");
+    // Never share with an unconfirmed sign-up: anyone can register an email address
+    // they don't own, and would otherwise receive access meant for the real owner.
+    if (!recipient.email_confirmed_at) {
+      throw new Error("That person hasn't confirmed their email yet. Ask them to confirm it, then try again.");
+    }
 
     const { error: insertErr } = await supabaseAdmin.from("account_shares").upsert(
       {
@@ -66,8 +82,15 @@ export const listAccountShares = createServerFn({ method: "GET" })
     // enrich with emails via admin
     const result: Array<{ id: string; email: string; permission: "view" | "edit" }> = [];
     if (shares && shares.length > 0) {
-      const { data: list } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 200 });
-      const byId = new Map(list.users.map((u) => [u.id, u.email ?? ""]));
+      // Look up only the users this account is shared with (a handful), rather than
+      // listing every user (which was capped at 200 and showed "(unknown)" beyond that).
+      const lookups = await Promise.all(
+        shares.map(async (s) => {
+          const { data: u } = await supabaseAdmin.auth.admin.getUserById(s.shared_with_user_id);
+          return [s.shared_with_user_id, u?.user?.email ?? ""] as const;
+        }),
+      );
+      const byId = new Map<string, string>(lookups);
       for (const s of shares) {
         result.push({
           id: s.id,
