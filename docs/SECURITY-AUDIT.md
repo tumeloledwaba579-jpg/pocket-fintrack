@@ -212,3 +212,24 @@ end to roll back all of it, so no test data was ever actually
 committed. This is the same technique to reach for if new sharing
 features are added later: don't trust a policy until you've tried to
 break it as the attacker, in a transaction you can roll back.
+
+---
+
+## npm audit / Dependabot triage
+
+Same policy as dl interiors (see that repo's `docs/PITFALLS.md` entry
+14): only fix what's a real runtime dependency risk, don't force
+breaking changes for build-tool-only issues.
+
+- Regenerating the lockfile away from Lovable's private registry (see
+  commit history) already resolved 23 of GitHub's 24 original
+  Dependabot findings.
+- Ran `npm audit fix` (no `--force`) for the remaining ones with
+  non-breaking fixes available.
+- **Left as-is:** `undici` (moderate) and `ws` (high), both pulled in
+  transitively via `miniflare`/`wrangler`/`@cloudflare/vite-plugin` —
+  local dev-tooling only, never bundled into the deployed Worker.
+  Fixing fully requires `--force`, which would bump `nitro` to a new
+  beta version and risk the build pipeline, for a vulnerability that
+  only affects someone running `wrangler dev` locally on their own
+  machine. Revisit once Cloudflare/Nitro ship a non-beta fix.
