@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -173,6 +173,11 @@ function SettingsPage() {
           </Button>
         </CardContent>
       </Card>
+
+      <div className="flex justify-center gap-4 pt-2 text-xs text-muted-foreground">
+        <Link to="/privacy" className="hover:text-foreground hover:underline">Privacy Policy</Link>
+        <Link to="/terms" className="hover:text-foreground hover:underline">Terms of Use</Link>
+      </div>
     </div>
   );
 }

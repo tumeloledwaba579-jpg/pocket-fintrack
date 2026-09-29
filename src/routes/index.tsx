@@ -92,10 +92,14 @@ function Landing() {
         </div>
       </section>
 
-      <footer className="relative z-10 mx-auto mt-auto flex w-full max-w-7xl justify-center border-t border-slate-900/50 px-8 py-12">
+      <footer className="relative z-10 mx-auto mt-auto flex w-full max-w-7xl flex-col items-center gap-3 border-t border-slate-900/50 px-8 py-12">
         <span className="text-[11px] font-medium uppercase tracking-widest text-slate-600">
           © {new Date().getFullYear()} Smart Money — Privacy & Security First
         </span>
+        <div className="flex gap-4 text-[11px] uppercase tracking-widest text-slate-600">
+          <Link to="/privacy" className="hover:text-slate-400">Privacy Policy</Link>
+          <Link to="/terms" className="hover:text-slate-400">Terms of Use</Link>
+        </div>
       </footer>
     </div>
   );
