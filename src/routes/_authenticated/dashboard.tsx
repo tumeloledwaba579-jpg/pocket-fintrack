@@ -3,7 +3,7 @@ import { useUserCurrency } from "@/hooks/use-currency";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDate, type Account, type Category, type Tx } from "@/lib/finance";
+import { formatDate, ownedAccountIds, isOwnedForAggregation, type Account, type Category, type Tx } from "@/lib/finance";
 import { useEffect, useMemo } from "react";
 import {
   ResponsiveContainer, PieChart, Pie, Cell, Tooltip,
@@ -67,9 +67,17 @@ function Dashboard() {
     if (!data) return null;
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const accountsTotal = data.accounts.reduce((s, a) => s + Number(a.starting_balance), 0);
+    // Sharing means data.accounts/transactions can include accounts shared
+    // WITH this user, not just their own — scope personal totals to what
+    // they actually own, or a recipient's "Total Balance" silently includes
+    // someone else's money. See ownedAccountIds() in lib/finance.ts.
+    const owned = ownedAccountIds(data.accounts, user?.id);
+    const ownedAccounts = data.accounts.filter((a) => a.user_id === user?.id);
+    const ownedTransactions = data.transactions.filter((t) => isOwnedForAggregation(t, owned));
+
+    const accountsTotal = ownedAccounts.reduce((s, a) => s + Number(a.starting_balance), 0);
     let income = 0, expense = 0, monthIncome = 0, monthExpense = 0;
-    for (const t of data.transactions) {
+    for (const t of ownedTransactions) {
       if (t.transfer_group_id) continue; // transfers aren't income or expense
       const amt = Number(t.amount);
       if (t.type === "income") income += amt; else expense += amt;
@@ -79,14 +87,14 @@ function Dashboard() {
     }
     // Account balance must include transfers (they move money but still affect each account)
     let netFlow = 0;
-    for (const t of data.transactions) {
+    for (const t of ownedTransactions) {
       netFlow += t.type === "income" ? Number(t.amount) : -Number(t.amount);
     }
     const balance = accountsTotal + netFlow;
 
     // by category (expense)
     const catMap = new Map<string, number>();
-    for (const t of data.transactions) {
+    for (const t of ownedTransactions) {
       if (t.type !== "expense" || !t.category_id) continue;
       catMap.set(t.category_id, (catMap.get(t.category_id) ?? 0) + Number(t.amount));
     }
@@ -101,7 +109,7 @@ function Dashboard() {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const next = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
       let inc = 0, exp = 0;
-      for (const t of data.transactions) {
+      for (const t of ownedTransactions) {
         if (t.transfer_group_id) continue;
         const td = new Date(t.occurred_on);
         if (td >= d && td < next) {
@@ -114,8 +122,8 @@ function Dashboard() {
       });
     }
 
-    return { balance, monthIncome, monthExpense, monthNet: monthIncome - monthExpense, byCategory, months, recent: data.transactions.slice(0, 8) };
-  }, [data]);
+    return { balance, monthIncome, monthExpense, monthNet: monthIncome - monthExpense, byCategory, months, recent: ownedTransactions.slice(0, 8) };
+  }, [data, user?.id]);
 
   const showSkeleton = useMinLoadingTime(isLoading);
   if (showSkeleton || !data || !stats) {

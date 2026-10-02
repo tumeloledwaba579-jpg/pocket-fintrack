@@ -30,6 +30,8 @@ type Holding = {
   current_price: number;
   currency: string;
   notes: string | null;
+  account_id: string | null;
+  user_id: string;
 };
 
 async function fetchHoldings() {
@@ -42,7 +44,15 @@ function InvestmentsPage() {
   const qc = useQueryClient();
   const { user } = useAuth();
   const { format, currency: userCurrency } = useUserCurrency();
-  const { data: holdings, isLoading } = useQuery({ queryKey: ["holdings"], queryFn: fetchHoldings });
+  const { data: rawHoldings, isLoading } = useQuery({ queryKey: ["holdings"], queryFn: fetchHoldings });
+  // This is a personal portfolio view, not a per-account one — sharing an
+  // account's holdings with someone shouldn't fold into a flat "my
+  // portfolio" list/total with no way to tell them apart. Scope to owned
+  // holdings only here; a "shared with me" view would need its own section.
+  const holdings = useMemo(
+    () => rawHoldings?.filter((h) => h.user_id === user?.id) ?? [],
+    [rawHoldings, user?.id],
+  );
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Holding | null>(null);
   const [refreshing, setRefreshing] = useState(false);

@@ -5,7 +5,8 @@ import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { type Account, type Category, type Tx } from "@/lib/finance";
+import { type Account, type Category, type Tx, ownedAccountIds, isOwnedForAggregation } from "@/lib/finance";
+import { useAuth } from "@/hooks/use-auth";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   LineChart, Line, AreaChart, Area, PieChart, Pie, Cell,
@@ -44,6 +45,7 @@ type RangeKey = keyof typeof RANGES;
 
 function AnalyticsPage() {
   const { format: fmt } = useUserCurrency();
+  const { user } = useAuth();
   const { data, isLoading } = useQuery({ queryKey: ["analytics"], queryFn: fetchAll });
   const [range, setRange] = useState<RangeKey>("6m");
 
@@ -54,7 +56,13 @@ function AnalyticsPage() {
     if (days) cutoff.setDate(cutoff.getDate() - days);
     else cutoff.setFullYear(1970);
 
-    const filtered = data.transactions.filter(t => !t.transfer_group_id && new Date(t.occurred_on) >= cutoff);
+    // Scope to accounts the user actually owns — RLS also returns accounts
+    // merely shared with them, which shouldn't count toward their own
+    // spending insights. See ownedAccountIds() in lib/finance.ts.
+    const owned = ownedAccountIds(data.accounts, user?.id);
+    const filtered = data.transactions.filter(
+      t => !t.transfer_group_id && new Date(t.occurred_on) >= cutoff && isOwnedForAggregation(t, owned),
+    );
 
     let income = 0, expense = 0;
     const dayMap = new Map<string, { income: number; expense: number }>();
@@ -180,7 +188,7 @@ function AnalyticsPage() {
       forecast, projectedAvg,
       totalTx: filtered.length,
     };
-  }, [data, range]);
+  }, [data, range, user?.id]);
 
 
   const showSkeleton = useMinLoadingTime(isLoading);

@@ -11,6 +11,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Receipt, Sparkles, Info, TrendingDown, GraduationCap } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserCurrency } from "@/hooks/use-currency";
+import { ownedAccountIds, isOwnedForAggregation } from "@/lib/finance";
 import {
   SA_TAX_YEAR,
   calcTax,
@@ -62,14 +63,23 @@ function TaxPage() {
     queryKey: ["tax-tx-agg", user?.id, yearLabel],
     enabled: !!user,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("transactions")
-        .select("amount,type,description,occurred_on,categories:category_id(name)")
-        .gte("occurred_on", start.toISOString().slice(0, 10))
-        .lte("occurred_on", end.toISOString().slice(0, 10));
+      const [{ data, error }, { data: accounts, error: accErr }] = await Promise.all([
+        supabase
+          .from("transactions")
+          .select("amount,type,description,occurred_on,account_id,categories:category_id(name)")
+          .gte("occurred_on", start.toISOString().slice(0, 10))
+          .lte("occurred_on", end.toISOString().slice(0, 10)),
+        supabase.from("accounts").select("id,user_id"),
+      ]);
       if (error) throw error;
+      if (accErr) throw accErr;
+      // Sharing means a shared account's transactions could otherwise sneak
+      // into this user's tax deduction estimate — scope to owned accounts
+      // (or no account at all) only. See ownedAccountIds() in lib/finance.ts.
+      const owned = ownedAccountIds(accounts ?? [], user?.id);
       let donations = 0, medical = 0, ra = 0, tfsa = 0;
       for (const t of data ?? []) {
+        if (!isOwnedForAggregation(t, owned)) continue;
         const amt = Number(t.amount);
         if (t.type !== "expense") continue;
         const name = ((t.categories as any)?.name ?? "").toLowerCase();

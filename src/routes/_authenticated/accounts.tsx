@@ -65,6 +65,19 @@ function AccountsPage() {
     qc.invalidateQueries({ queryKey: ["accounts-page"] });
   }
 
+  async function leave(accountId: string) {
+    if (!user) return;
+    if (!confirm("Remove this shared account from your list? You'll lose access until the owner shares it with you again.")) return;
+    const { error } = await supabase
+      .from("account_shares")
+      .delete()
+      .eq("account_id", accountId)
+      .eq("shared_with_user_id", user.id);
+    if (error) return toast.error(error.message);
+    toast.success("Left shared account");
+    qc.invalidateQueries({ queryKey: ["accounts-page"] });
+  }
+
   const showSkeleton = useMinLoadingTime(isLoading);
   if (showSkeleton || !data) {
     return (
@@ -118,20 +131,35 @@ function AccountsPage() {
         {data.accounts.length === 0 && (
           <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">No accounts yet.</CardContent></Card>
         )}
-        {data.accounts.map(acc => (
+        {data.accounts.map(acc => {
+          const isOwner = acc.user_id === user?.id;
+          return (
           <Card key={acc.id}>
             <CardHeader className="flex flex-row items-start justify-between space-y-0">
               <div>
-                <CardTitle className="font-serif">{acc.name}</CardTitle>
+                <CardTitle className="font-serif flex items-center gap-2">
+                  {acc.name}
+                  {!isOwner && (
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-normal uppercase tracking-wide text-muted-foreground">Shared with you</span>
+                  )}
+                </CardTitle>
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">{acc.type}</p>
               </div>
               <div className="flex items-center gap-1">
-                <Button variant="ghost" size="sm" onClick={() => setShareId(acc.id)} title="Share">
-                  <Share2 className="h-4 w-4 text-muted-foreground" />
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => remove(acc.id)}>
-                  <Trash2 className="h-4 w-4 text-muted-foreground" />
-                </Button>
+                {isOwner ? (
+                  <>
+                    <Button variant="ghost" size="sm" onClick={() => setShareId(acc.id)} title="Share">
+                      <Share2 className="h-4 w-4 text-muted-foreground" />
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => remove(acc.id)} title="Delete">
+                      <Trash2 className="h-4 w-4 text-muted-foreground" />
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="ghost" size="sm" onClick={() => leave(acc.id)} title="Leave this shared account">
+                    <Trash2 className="h-4 w-4 text-muted-foreground" />
+                  </Button>
+                )}
               </div>
             </CardHeader>
             <CardContent>
@@ -146,7 +174,8 @@ function AccountsPage() {
               </Link>
             </CardContent>
           </Card>
-        ))}
+          );
+        })}
       </div>
 
       {shareId && (

@@ -10,6 +10,7 @@ export type Tx = {
   category_id: string | null;
   created_at: string;
   transfer_group_id?: string | null;
+  user_id?: string;
 };
 
 export type Account = {
@@ -18,7 +19,36 @@ export type Account = {
   type: "checking" | "savings" | "credit" | "cash" | "investment";
   starting_balance: number;
   currency: string;
+  user_id: string;
 };
+
+/**
+ * Which account IDs the current user actually OWNS, as opposed to
+ * accounts merely shared with them.
+ *
+ * Why this exists: once an account is shared, RLS correctly lets the
+ * recipient (and the owner) SELECT that account and its
+ * transactions/holdings/recurring transactions — that's the point of
+ * sharing. But a personal "Total Balance" / "Income this month" / tax
+ * summary figure should only ever reflect the viewer's OWN money, or
+ * every recipient's numbers get silently polluted by someone else's
+ * account the moment sharing is used at all. Use this to filter
+ * accounts/transactions/holdings down to "mine" before summing
+ * anything for a personal aggregate figure.
+ */
+export function ownedAccountIds(accounts: Pick<Account, "id" | "user_id">[], userId: string | undefined): Set<string> {
+  return new Set(userId ? accounts.filter((a) => a.user_id === userId).map((a) => a.id) : []);
+}
+
+/**
+ * True if a row (transaction/holding/recurring transaction) should count
+ * toward the current user's own personal totals: either it's not tied to
+ * any account at all (in which case RLS guarantees it's already theirs),
+ * or its account is one they actually own.
+ */
+export function isOwnedForAggregation(row: { account_id: string | null }, owned: Set<string>): boolean {
+  return row.account_id == null || owned.has(row.account_id);
+}
 
 export type Category = {
   id: string;
