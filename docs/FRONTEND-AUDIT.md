@@ -179,8 +179,33 @@ soon — in which case rotate it and this note can be deleted once that
 feature exists and this section of the privacy policy is updated to
 match.
 
-## Not yet checked (ran out of scope for this pass)
+## Correction: `budgets.tsx` had the pollution bug too
 
-- `categories.tsx` and `budgets.tsx` in detail (lower risk — both are
-  purely personal with no `account_id`, so the sharing-pollution bug
-  class doesn't apply to them at all)
+Earlier in this doc (and in `SECURITY-AUDIT.md`) it's noted that
+`budgets`/`goals`/`categories`/`category_rules` have no `account_id`
+column, so "the sharing-pollution bug class doesn't apply to them at
+all." That's true for the `budgets` table's own rows — but it missed
+that **budget progress is calculated from `transactions`**, which *does*
+include shared accounts' data. `spentByCat` summed every visible expense
+transaction with no ownership filter, so a collaborator's spending on a
+shared account silently counted against this user's own personal budget,
+making it look like they were closer to (or over) budget than they
+actually were. Fixed with the same `ownedAccountIds()` /
+`isOwnedForAggregation()` pattern as the other four pages, now fetching
+`accounts` alongside budgets/categories/transactions to know what's
+actually owned.
+
+**Checked and confirmed clean:** `goals.tsx` doesn't query transactions
+at all (progress appears to be tracked independently, not derived from
+spending), so no fix needed there. `categories.tsx`'s one transactions
+query (backfilling a new category rule) is correctly scoped with
+`.eq("user_id", user.id)` already — appropriate there specifically,
+since a new personal categorization rule should only ever apply to your
+own transactions.
+
+This is now the fifth page with this exact bug class (after dashboard,
+analytics, tax, and investments) — worth treating as a standing rule for
+any future page: **any aggregate calculated from `transactions`,
+`holdings`, or `recurring_transactions` needs an explicit ownership
+filter, full stop, because RLS alone will not tell you whether a row
+belongs to you or was merely shared with you.**

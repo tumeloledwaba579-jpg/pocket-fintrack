@@ -17,7 +17,7 @@ import { EmptyState } from "@/components/empty-state";
 import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
 import { BudgetRowsSkeleton, PageHeaderSkeleton } from "@/components/page-skeletons";
 
-import type { Category, Tx } from "@/lib/finance";
+import { ownedAccountIds, isOwnedForAggregation, type Account, type Category, type Tx } from "@/lib/finance";
 
 export const Route = createFileRoute("/_authenticated/budgets")({
   component: BudgetsPage,
@@ -30,18 +30,21 @@ async function fetchAll() {
   const startOfMonth = new Date();
   startOfMonth.setDate(1);
   const iso = startOfMonth.toISOString().slice(0, 10);
-  const [b, c, t] = await Promise.all([
+  const [b, c, t, a] = await Promise.all([
     supabase.from("budgets").select("*"),
     supabase.from("categories").select("*").eq("kind", "expense").order("name"),
     supabase.from("transactions").select("*").eq("type", "expense").gte("occurred_on", iso),
+    supabase.from("accounts").select("*"),
   ]);
   if (b.error) throw b.error;
   if (c.error) throw c.error;
   if (t.error) throw t.error;
+  if (a.error) throw a.error;
   return {
     budgets: (b.data ?? []) as Budget[],
     categories: (c.data ?? []) as Category[],
     txs: (t.data ?? []) as Tx[],
+    accounts: (a.data ?? []) as Account[],
   };
 }
 
@@ -88,9 +91,15 @@ function BudgetsPage() {
   }
 
   const catMap = new Map(data.categories.map(c => [c.id, c]));
+  // Budgets are purely personal (no account_id), but the transactions used
+  // to calculate "spent so far" can include shared accounts' spending too
+  // (transactions sharing predates this fix). Without scoping to owned
+  // accounts, a collaborator's spending on a shared account would count
+  // against this user's own personal budget. See lib/finance.ts.
+  const owned = ownedAccountIds(data.accounts, user?.id);
   const spentByCat = new Map<string, number>();
   for (const tx of data.txs) {
-    if (!tx.category_id) continue;
+    if (!tx.category_id || !isOwnedForAggregation(tx, owned)) continue;
     spentByCat.set(tx.category_id, (spentByCat.get(tx.category_id) ?? 0) + Number(tx.amount));
   }
 
