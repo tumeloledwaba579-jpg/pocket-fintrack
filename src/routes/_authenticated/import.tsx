@@ -77,7 +77,23 @@ function guessMapping(headers: string[]): ColKey[] {
 }
 
 function parseAmount(raw: string): number {
-  const s = raw.replace(/[^0-9.\-,]/g, "").replace(/,(?=\d{3}\b)/g, "").replace(/,/g, ".");
+  let s = raw.replace(/[^0-9.\-,]/g, "");
+  const lastDot = s.lastIndexOf(".");
+  const lastComma = s.lastIndexOf(",");
+  if (lastDot !== -1 && lastComma !== -1) {
+    // Both separators appear — e.g. "1,234.56" (US) or "1.234,56" (common in
+    // SA/EU exports). Whichever comes LAST is the actual decimal point; the
+    // other is a thousands separator and gets stripped entirely. Previously
+    // this function always assumed commas were thousands separators, so
+    // "1.234,56" (meaning 1234.56) silently parsed as 1.234 — understating
+    // the real amount by ~1000x.
+    s = lastComma > lastDot ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  } else if (lastComma !== -1) {
+    // Only a comma: treat it as a decimal point if exactly 1-2 digits follow
+    // (e.g. "12,50"), otherwise as a thousands separator (e.g. "1,234").
+    const decimals = s.length - lastComma - 1;
+    s = decimals === 1 || decimals === 2 ? s.replace(",", ".") : s.replace(/,/g, "");
+  }
   return parseFloat(s);
 }
 
@@ -101,13 +117,13 @@ async function fetchRefs() {
   const [a, c, t, r] = await Promise.all([
     supabase.from("accounts").select("*"),
     supabase.from("categories").select("*").order("name"),
-    supabase.from("transactions").select("occurred_on, description, amount, type"),
+    supabase.from("transactions").select("occurred_on, description, amount, type, account_id"),
     fetchCategoryRules(),
   ]);
   return {
     accounts: (a.data ?? []) as Account[],
     categories: (c.data ?? []) as Category[],
-    existing: (t.data ?? []) as { occurred_on: string; description: string; amount: number; type: string }[],
+    existing: (t.data ?? []) as { occurred_on: string; description: string; amount: number; type: string; account_id: string | null }[],
     rules: r as CategoryRule[],
   };
 }
@@ -218,7 +234,13 @@ function ImportPage() {
 
   const preview: ParsedRow[] = useMemo(() => {
     const catByName = new Map((data?.categories ?? []).map(c => [c.name.toLowerCase(), c]));
-    const existingKeys = new Set((data?.existing ?? []).map(e => dupKey(e.occurred_on, e.description, Number(e.amount), e.type)));
+    // Scope duplicate-checking to the account being imported into. Without
+    // this, "existing" includes every transaction the user can see across
+    // every account — including shared ones — so a coincidentally similar
+    // transaction elsewhere could cause a genuinely new row to be
+    // (incorrectly) skipped as a duplicate.
+    const existingInAccount = (data?.existing ?? []).filter(e => e.account_id === accountId);
+    const existingKeys = new Set(existingInAccount.map(e => dupKey(e.occurred_on, e.description, Number(e.amount), e.type)));
     const seen = new Set<string>();
     return dataRows.map((r, rowIndex) => {
       const get = (k: ColKey) => {
@@ -281,7 +303,7 @@ function ImportPage() {
         removed: !!removedRows[rowIndex],
       };
     });
-  }, [dataRows, mapping, defaultType, data, autoCategorize, categoryPicks, removedRows]);
+  }, [dataRows, mapping, defaultType, data, autoCategorize, categoryPicks, removedRows, accountId]);
 
   const dupCount = preview.filter(p => !p.error && !p.removed && p.duplicate).length;
   const autoCatCount = preview.filter(p => !p.error && !p.removed && p.categoryAuto).length;

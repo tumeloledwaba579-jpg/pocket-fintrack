@@ -87,10 +87,70 @@ than changed silently (same note as in `SECURITY-AUDIT.md`).
   this is the one place "sum everything tied to this account" is
   actually the right behavior.
 
+## `import.tsx`: a 1000x amount bug, and duplicate-detection scoped too broadly
+
+**Amounts in "1.234,56" format silently imported ~1000x too small.**
+`parseAmount()` assumed a comma is always a thousands separator and a dot
+is always the decimal point — true for US-style "1,234.56", but SA/EU
+exports commonly use "1.234,56" (dot for thousands, comma for the
+decimal). Proved with a standalone reproduction before fixing:
+
+```
+parseAmount("1,234.56")  ->  1234.56   (correct)
+parseAmount("1.234,56")  ->  1.234     (WRONG — should be 1234.56)
+```
+
+A R1,234.56 transaction in that format would import as R1.234 — silently,
+with no error, no warning, just a wildly wrong number sitting in the
+user's transaction history. Given this app's own Capitec/FNB PDF parsers
+already produce correctly-formatted amounts (checked separately — see
+below), this specifically affected manual/generic CSV imports from any
+source using the comma-decimal convention.
+
+Fixed by detecting which separator actually comes *last* in the string
+(that one is the real decimal point; strip the other one entirely as a
+thousands separator) instead of assuming a fixed convention. Verified
+against 12 cases including both conventions, negative amounts, and
+multi-group thousands separators (`"1.234.567,89"`, `"1,234,567.89"`) —
+all correct. The bank-specific PDF parsers (`bank-pdf.ts`'s `parseMoney`/
+`fnbAmount`) have their own simpler amount handling scoped to known SA
+bank statement formats, which only ever use the "1,234.56" convention in
+practice — not changed, not in need of the same fix.
+
+**Duplicate detection checked against every transaction the user could
+see, not the account being imported into.** `existingKeys` (used to flag
+"this row already exists, skip it") was built from literally every
+transaction visible via RLS — including other accounts, and (since the
+sharing extension) shared accounts too — rather than the specific
+account selected in the import form. `accountId` wasn't even in the
+preview calculation's dependency list, so switching the target account
+didn't re-evaluate duplicates at all. Net effect: a coincidentally
+similar transaction sitting in a *different* account (e.g. the same
+rent amount paid from two accounts, or something in a shared account)
+could cause a genuinely new transaction to be silently skipped as a
+"duplicate" — not a security issue, but a real data-completeness one.
+Fixed by scoping the existing-transaction lookup to
+`account_id === accountId` and adding `accountId` to the dependency list.
+
+**Left as a minor polish item, not fixed:** the chunked insert loop (500
+rows at a time) reports only the error message on a mid-import failure,
+not how many rows had already succeeded in prior chunks. Not a
+correctness issue — retrying is safe since duplicate-detection (now
+correctly scoped) will skip whatever already made it in — just a UX
+clarity gap worth addressing separately.
+
+## Checked and found correct (continued)
+
+- Custom CSV parser (`parseCsv`) handles quoted fields, escaped quotes,
+  and CRLF/LF line endings correctly for standard RFC4180-ish CSV.
+- `normalizeDate` handles ISO, `DD/MM/YYYY`-style, and falls back to
+  JS's native `Date` parsing reasonably.
+- The PDF bank-statement parsers are intentionally scoped to Capitec/FNB
+  layouts specifically (by design, per the file's own comments) and
+  correctly reject statements they don't recognize rather than guessing.
+
 ## Not yet checked (ran out of scope for this pass)
 
-- `import.tsx` (728 lines, the largest untouched file) — CSV import
-  robustness, duplicate detection, malformed-file handling
 - The Mistral AI integration's behavior under real failure conditions
   (rate limits, malformed responses) beyond what's visible in
   `prices.functions.ts`
