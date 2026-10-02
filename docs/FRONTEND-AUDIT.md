@@ -149,11 +149,38 @@ clarity gap worth addressing separately.
   layouts specifically (by design, per the file's own comments) and
   correctly reject statements they don't recognize rather than guessing.
 
+## There is no Mistral AI integration anywhere — and the privacy policy wrongly said there was
+
+Went looking to audit "the Mistral AI integration's failure handling" as
+planned, and found there's **no Mistral usage anywhere in this codebase
+at all.** `prices.functions.ts` (the only plausible candidate) calls
+Yahoo Finance's public market data API, not Mistral. "Auto-categorize" in
+`import.tsx`/`categories.tsx` is plain keyword matching against
+`category_rules` — no AI involved. A full-text search for `mistral`,
+`categorize`-adjacent AI terms, and generic `llm`/`chat.completion`/
+`inference` patterns across `src/` turned up nothing. `MISTRAL_API_KEY`
+is genuinely dead configuration — not wired to any feature.
+
+**This matters beyond "the AI audit had nothing to check":** the draft
+Privacy Policy (`src/routes/privacy.tsx`, written earlier this session)
+contained a section claiming "transaction categorization or financial
+insights send relevant data to a third-party AI provider (Mistral AI)" —
+which is simply false. A privacy policy describing data sharing that
+doesn't happen is actively wrong, not just imprecise, so this was
+corrected immediately to accurately describe the one real third-party
+call this app makes (Yahoo Finance price lookups by ticker symbol only,
+no personal/account data sent).
+
+**Worth reconsidering given this:** the earlier advice to "rotate the
+Mistral key" assumed it was in active use. Since nothing depends on it,
+**revoking it outright** (rather than rotating to a new one) may be the
+simpler move, unless there's a concrete plan to build an AI feature
+soon — in which case rotate it and this note can be deleted once that
+feature exists and this section of the privacy policy is updated to
+match.
+
 ## Not yet checked (ran out of scope for this pass)
 
-- The Mistral AI integration's behavior under real failure conditions
-  (rate limits, malformed responses) beyond what's visible in
-  `prices.functions.ts`
 - `categories.tsx` and `budgets.tsx` in detail (lower risk — both are
   purely personal with no `account_id`, so the sharing-pollution bug
   class doesn't apply to them at all)

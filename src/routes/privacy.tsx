@@ -52,16 +52,12 @@ function PrivacyPage() {
         </section>
 
         <section>
-          <h2 className="font-serif text-xl">AI-assisted features</h2>
+          <h2 className="font-serif text-xl">Investment price lookups</h2>
           <p className="mt-2">
-            Some features in this app (such as transaction categorization
-            or financial insights) send relevant data to a third-party AI
-            provider (Mistral AI) to generate a response. Only the data
-            needed for that specific feature is sent — not your full
-            financial history — and it is not used to train the
-            provider's models beyond what their own terms specify. Review
-            Mistral AI's own privacy policy for how they handle data sent
-            to their API.
+            If you track investment holdings, we look up current prices
+            using Yahoo Finance's public market data by ticker symbol only
+            (e.g. "AAPL") — no account or personal information is sent as
+            part of that lookup.
           </p>
         </section>
 
