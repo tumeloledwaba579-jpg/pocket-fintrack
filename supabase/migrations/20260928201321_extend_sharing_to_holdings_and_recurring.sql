@@ -1,11 +1,12 @@
--- Extends account sharing to holdings and recurring_transactions (the only
--- other two tables with an account_id column — budgets/goals/categories/
--- category_rules are purely personal with no account_id at all, so sharing
--- doesn't apply to them). Also moves can_access_account/can_edit_account
--- out of the publicly-callable API surface. See docs/SECURITY-AUDIT.md.
+-- Extends account sharing to holdings and recurring_transactions (the
+-- only other two tables with an account_id column — budgets/goals/
+-- categories/category_rules are purely personal with no account_id at
+-- all, so sharing doesn't apply to them). See docs/SECURITY-AUDIT.md
+-- and docs/FRONTEND-AUDIT.md.
 
 -- Generalizes the transactions-only guard trigger so holdings and
--- recurring_transactions can reuse it instead of three near-duplicate copies.
+-- recurring_transactions can reuse it instead of three near-duplicate
+-- copies.
 create or replace function public.tg_guard_account_scoped_update()
 returns trigger
 language plpgsql
@@ -29,6 +30,9 @@ begin
 end;
 $$;
 
+-- Re-point transactions at the shared function (behaviour is identical
+-- to the trigger created in the prior migration — this just avoids
+-- three near-duplicate copies of the same guard).
 drop trigger if exists transactions_guard_update on public.transactions;
 create trigger transactions_guard_update
   before update on public.transactions
@@ -90,13 +94,3 @@ drop trigger if exists recurring_guard_update on public.recurring_transactions;
 create trigger recurring_guard_update
   before update on public.recurring_transactions
   for each row execute function public.tg_guard_account_scoped_update();
-
--- ---------- move permission-check helpers out of the public API surface ----------
--- Moving schema does not break existing policies (they reference the function
--- by OID, not by schema-qualified name) and does not affect the EXECUTE grant
--- to `authenticated` that RLS evaluation itself relies on.
-create schema if not exists private;
-revoke all on schema private from public, anon, authenticated;
-
-alter function public.can_access_account(uuid) set schema private;
-alter function public.can_edit_account(uuid) set schema private;

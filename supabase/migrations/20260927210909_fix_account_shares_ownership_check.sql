@@ -1,0 +1,25 @@
+-- This migration's exact original content is not recoverable: it was
+-- applied before this repo's self-hosting/security-audit work began,
+-- and only exists as an entry in the remote database's
+-- supabase_migrations.schema_migrations tracking table (with no local
+-- file ever committed for it) — discovered as drift between local and
+-- remote while investigating a failing "Supabase Preview" GitHub check.
+--
+-- Based on its name and the state found at the start of the RLS audit
+-- (see docs/SECURITY-AUDIT.md, bug #4 — "owners manage shares" only
+-- checked auth.uid() = owner_id with no verification that owner_id
+-- actually owned the account), this almost certainly attempted to add
+-- an ownership check to account_shares' INSERT/UPDATE policy. Whatever
+-- it did was evidently incomplete or reverted, since the audit's
+-- adversarial testing found the gap still exploitable.
+--
+-- This file is intentionally a no-op rather than a guess at its exact
+-- SQL: the later migrations in this set (20260928093156 and especially
+-- 20260928093422) DROP POLICY IF EXISTS ... CREATE POLICY ... for
+-- every policy they touch, so they are self-sufficient and will
+-- produce the correct final state on a fresh database regardless of
+-- what this specific historical step actually did. This file exists
+-- purely so the local migrations directory's set of version numbers
+-- matches what the remote database has recorded, resolving the
+-- local/remote drift the GitHub check was reporting.
+select 1;
