@@ -14,6 +14,8 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { CURRENCIES } from "@/lib/finance";
 import { useOnboarding } from "@/hooks/use-onboarding";
+import { useSetup } from "@/hooks/use-setup";
+import { COUNTRIES, GOALS } from "@/lib/setup";
 import { useNavigate } from "@tanstack/react-router";
 import { User, Shield, SlidersHorizontal, Mail, Eye, EyeOff, Check, X, PlayCircle } from "lucide-react";
 
@@ -32,6 +34,7 @@ function SettingsPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const { replay } = useOnboarding();
+  const { answers: setupAnswers, redo: redoSetup } = useSetup();
   const navigate = useNavigate();
 
   const { data: profile, isLoading } = useQuery({
@@ -246,6 +249,54 @@ function SettingsPage() {
               </div>
               <Button onClick={() => savePreferences.mutate()} disabled={savePreferences.isPending || isLoading}>
                 {savePreferences.isPending ? "Saving…" : "Save changes"}
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-serif flex items-center gap-2"><SlidersHorizontal className="h-4 w-4" /> Your setup</CardTitle>
+              <CardDescription>The answers that tailor Smart Money to you. Every one is optional.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5">
+                <dt className="text-muted-foreground">Main goal</dt>
+                <dd>{GOALS.find((g) => g.value === setupAnswers?.primary_goal)?.label ?? "Not set"}</dd>
+                <dt className="text-muted-foreground">Country</dt>
+                <dd>{COUNTRIES.find((c) => c.code === setupAnswers?.country)?.name ?? (setupAnswers?.country ? "Somewhere else" : "Not set")}</dd>
+                <dt className="text-muted-foreground">Banks</dt>
+                <dd>{setupAnswers?.banks?.length ? setupAnswers.banks.join(", ") : "Not set"}</dd>
+                <dt className="text-muted-foreground">Pay</dt>
+                <dd>
+                  {setupAnswers?.pay_pattern
+                    ? `${setupAnswers.pay_pattern}${setupAnswers.pay_day ? `, day ${setupAnswers.pay_day}` : ""}`
+                    : "Not set"}
+                </dd>
+                <dt className="text-muted-foreground">Shares money</dt>
+                <dd>{setupAnswers?.shares_finances == null ? "Not set" : setupAnswers.shares_finances ? "Yes" : "No"}</dd>
+              </dl>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  try { await redoSetup(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't reopen setup"); }
+                }}
+              >
+                Edit setup answers
+              </Button>
+              <Button
+                variant="ghost"
+                className="ml-2 text-destructive hover:text-destructive"
+                onClick={async () => {
+                  if (!confirm("Clear all your setup answers? Your accounts and data are not affected.")) return;
+                  const { error } = await supabase.from("profiles").update({
+                    primary_goal: null, country: null, banks: [], pay_pattern: null, pay_day: null, shares_finances: null,
+                  }).eq("id", user!.id);
+                  if (error) return toast.error(error.message);
+                  await qc.invalidateQueries({ queryKey: ["setup"] });
+                  toast.success("Setup answers cleared");
+                }}
+              >
+                Clear answers
               </Button>
             </CardContent>
           </Card>

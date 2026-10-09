@@ -39,6 +39,23 @@ function PrivacyPage() {
         </section>
 
         <section>
+          <h2 className="font-serif text-xl">Setup questions</h2>
+          <p className="mt-2">
+            When you first sign in we offer a short, fully optional setup. If
+            you answer, we store: your main goal, your country, which banks
+            you use, whether you're paid monthly/weekly/irregularly (and the
+            day of the month, if monthly), and whether you share money with
+            others. We use these only to tailor the app to you — choosing
+            your landing page, default currency, which pages are shown (for
+            example the South Africa-specific Tax page), budget periods that
+            start on your payday, and statement-import tips. We don't use
+            them for advertising and don't share or sell them. You can skip
+            any question, and view, change or clear your answers at any time
+            in Settings → Preferences → Your setup.
+          </p>
+        </section>
+
+        <section>
           <h2 className="font-serif text-xl">Account sharing</h2>
           <p className="mt-2">
             If you share an account with another user, that person can see

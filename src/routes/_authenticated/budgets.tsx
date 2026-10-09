@@ -17,6 +17,8 @@ import { EmptyState } from "@/components/empty-state";
 import { useMinLoadingTime } from "@/hooks/use-min-loading-time";
 import { BudgetRowsSkeleton, PageHeaderSkeleton } from "@/components/page-skeletons";
 
+import { useSetup } from "@/hooks/use-setup";
+import { payPeriodStart, toLocalIso } from "@/lib/pay-period";
 import { ownedAccountIds, isOwnedForAggregation, type Account, type Category, type Tx } from "@/lib/finance";
 
 export const Route = createFileRoute("/_authenticated/budgets")({
@@ -26,10 +28,7 @@ export const Route = createFileRoute("/_authenticated/budgets")({
 
 type Budget = { id: string; category_id: string; amount: number };
 
-async function fetchAll() {
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1);
-  const iso = startOfMonth.toISOString().slice(0, 10);
+async function fetchAll(iso: string) {
   const [b, c, t, a] = await Promise.all([
     supabase.from("budgets").select("*"),
     supabase.from("categories").select("*").eq("kind", "expense").order("name"),
@@ -50,7 +49,12 @@ async function fetchAll() {
 
 function BudgetsPage() {
   const { format: fmt } = useUserCurrency();
-  const { data, isLoading } = useQuery({ queryKey: ["budgets-page"], queryFn: fetchAll });
+  // Monthly-salary users who gave a payday see payday→payday, not calendar months.
+  const { answers } = useSetup();
+  const payDay = answers?.pay_pattern === "monthly" ? answers.pay_day : null;
+  const periodStart = payPeriodStart(new Date(), payDay);
+  const periodIso = toLocalIso(periodStart);
+  const { data, isLoading } = useQuery({ queryKey: ["budgets-page", periodIso], queryFn: () => fetchAll(periodIso) });
   const qc = useQueryClient();
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -110,7 +114,10 @@ function BudgetsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-serif text-3xl font-semibold">Budgets</h1>
-          <p className="text-sm text-muted-foreground">Set monthly limits for expense categories.</p>
+          <p className="text-sm text-muted-foreground">
+            Set monthly limits for expense categories.{" "}
+            {payDay ? `Current period started ${periodStart.toLocaleDateString("en-ZA", { day: "numeric", month: "short" })} (your payday).` : ""}
+          </p>
         </div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" /> New budget</Button></DialogTrigger>

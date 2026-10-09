@@ -13,6 +13,8 @@ import { toast } from "sonner";
 import { Upload, FileText, CheckCircle2, AlertCircle, FileBadge, Copy } from "lucide-react";
 import type { Account, Category } from "@/lib/finance";
 import { formatDate } from "@/lib/finance";
+import { useSetup } from "@/hooks/use-setup";
+import { AUTO_IMPORT_BANKS } from "@/lib/setup";
 import { parseBankStatementPdf, parseCapitecCsvText, looksLikeCapitecCsv, parseFnbCsvText, looksLikeFnbCsv, type BankRow } from "@/lib/bank-pdf";
 import { fetchCategoryRules, matchCategoryId, type CategoryRule } from "@/lib/category-rules";
 import { advance, type Frequency } from "@/lib/recurring";
@@ -133,6 +135,8 @@ function dupKey(date: string, description: string, amount: number, type: string)
 }
 
 function ImportPage() {
+  const { answers: setupAnswers } = useSetup();
+  const unsupportedBanks = (setupAnswers?.banks ?? []).filter((b) => b !== "Other" && !AUTO_IMPORT_BANKS.includes(b));
   const { format: fmt } = useUserCurrency();
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -409,8 +413,14 @@ function ImportPage() {
             </span>
           )}
           <p className="text-xs text-muted-foreground">
-            CSV and PDF import is tuned for Capitec-style statements.
+            Statements from Capitec and FNB are recognised automatically.
           </p>
+          {unsupportedBanks.length > 0 && (
+            <p className="rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+              You told us you bank with {unsupportedBanks.join(", ")}. Those statements aren't auto-detected yet —
+              export a <strong>CSV</strong> from your banking app and map the columns below.
+            </p>
+          )}
 
           {rows.length > 0 && (
             <label className="flex items-center gap-2 text-sm">

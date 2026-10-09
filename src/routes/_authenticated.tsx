@@ -8,6 +8,9 @@ import { toast } from "sonner";
 import { OnboardingTour } from "@/components/onboarding/tour";
 import { QuickAddTransaction } from "@/components/quick-add-transaction";
 import { useOnboarding } from "@/hooks/use-onboarding";
+import { useSetup } from "@/hooks/use-setup";
+import { SetupWizard } from "@/components/onboarding/setup-wizard";
+import { showTax } from "@/lib/setup";
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async () => {
@@ -36,6 +39,9 @@ function AuthedLayout() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: s => s.location.pathname });
   const { shouldShow, checked, complete } = useOnboarding();
+  const { answers, checked: setupChecked, needsSetup } = useSetup();
+  // The setup wizard runs first; the tour only starts once setup is done/skipped.
+  const visibleNav = nav.filter((n) => n.to !== "/tax" || showTax(answers?.country));
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -51,7 +57,7 @@ function AuthedLayout() {
           <span className="font-serif text-lg font-semibold">Smart Money</span>
         </div>
         <nav className="space-y-1 p-3">
-          {nav.map(({ to, label, icon: Icon }) => {
+          {visibleNav.map(({ to, label, icon: Icon }) => {
             const active = pathname === to;
             return (
               <Link
@@ -93,7 +99,7 @@ function AuthedLayout() {
           </div>
         </header>
         <nav className="scrollbar-none flex gap-1 overflow-x-auto border-b border-border bg-card px-2 py-2 md:hidden">
-          {nav.map(({ to, label, icon: Icon }) => {
+          {visibleNav.map(({ to, label, icon: Icon }) => {
             const active = pathname === to;
             return (
               <Link
@@ -114,7 +120,8 @@ function AuthedLayout() {
         </main>
       </div>
       <QuickAddTransaction />
-      <OnboardingTour open={checked && shouldShow} onClose={() => complete()} />
+      <SetupWizard open={setupChecked && needsSetup} />
+      <OnboardingTour open={checked && shouldShow && setupChecked && !needsSetup} onClose={() => complete()} />
     </div>
   );
 }
