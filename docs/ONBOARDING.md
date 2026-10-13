@@ -33,3 +33,14 @@ A 5-screen dialog shown once after sign-up. **Every screen is skippable**, closi
 - `vitest.config.ts` was a copy of `vite.config.ts` (Cloudflare + TanStack plugins), so **no test could run** ("depsOptimizer is required in dev mode"). It's now a minimal config. If tests crash at startup again, check that first.
 - The `apply_migration` MCP tool writes to the remote migration table but creates no local file; the local file `20261009193700_profile_setup_answers.sql` was added by hand to keep Preview branches from failing on drift.
 - Never use `toISOString().slice(0,10)` for "today" dates: it converts to UTC and can shift the day. Use `toLocalIso`.
+
+## Product tour pitfalls (fixed 2026-10-13)
+
+- **Don't call `scrollIntoView` inside a scroll-listener.** Smooth scrolling fires scroll events, which re-ran it and made the spotlight jitter. Scroll once per step, only re-measure on scroll.
+- **Don't test visibility with `offsetParent`** — it's `null` for `position: fixed` elements (the quick-add button). Use `getBoundingClientRect()` width/height > 0. Sidebar and mobile nav share the same `data-tour` names, and one is always `display:none`.
+- If no target is visible the step shows centered rather than spotlighting a 0×0 box at the top-left.
+- Clicking the dark backdrop no longer ends the tour (it used to mark it complete forever). Esc skips; ←/→ navigate.
+
+## Sign-in providers
+
+Apple sign-in was removed from `src/routes/auth.tsx` (needs the paid Apple Developer Program). To re-add: restore the button, add `"apple"` back to the provider type, and configure the provider in Supabase → Auth → Providers.

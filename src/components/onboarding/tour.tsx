@@ -15,9 +15,13 @@ const PAD = 8;
 
 function findTarget(name?: string): HTMLElement | null {
   if (!name) return null;
-  // Prefer a visible target (desktop sidebar vs mobile top nav).
+  // The sidebar and the mobile nav both carry the same data-tour value and one
+  // of them is always display:none. Pick the one that is actually laid out.
+  // (Don't use offsetParent: it is null for position:fixed elements such as
+  // the quick-add button.) If nothing is visible, return null and the step is
+  // shown centered instead of spotlighting a 0x0 box in the top-left corner.
   const nodes = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${name}"]`));
-  return nodes.find(n => n.offsetParent !== null) ?? nodes[0] ?? null;
+  return nodes.find(n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) ?? null;
 }
 
 export function OnboardingTour({ open, onClose }: Props) {
@@ -30,6 +34,14 @@ export function OnboardingTour({ open, onClose }: Props) {
 
   const step = TOUR_STEPS[i];
 
+  // Scroll the target into view ONCE per step. This used to live in measure(),
+  // which also runs on every scroll event, so each smooth-scroll frame
+  // re-triggered another scrollIntoView and the spotlight jittered.
+  useLayoutEffect(() => {
+    if (!open) return;
+    findTarget(step?.target)?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }, [open, step]);
+
   useLayoutEffect(() => {
     if (!open) return;
     function measure() {
@@ -38,20 +50,34 @@ export function OnboardingTour({ open, onClose }: Props) {
         setRect(null);
         return;
       }
-      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
       const r = el.getBoundingClientRect();
       setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
     }
     measure();
-    const t = setTimeout(measure, 250);
+    // Re-measure after the smooth scroll settles.
+    const t1 = setTimeout(measure, 250);
+    const t2 = setTimeout(measure, 600);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
-      clearTimeout(t);
+      clearTimeout(t1);
+      clearTimeout(t2);
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
   }, [open, step]);
+
+  // Keyboard: Esc skips, arrows move.
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose(true);
+      else if (e.key === "ArrowRight") setI(v => (v >= TOUR_STEPS.length - 1 ? v : v + 1));
+      else if (e.key === "ArrowLeft") setI(v => Math.max(0, v - 1));
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   if (!open || !step) return null;
 
@@ -91,7 +117,7 @@ export function OnboardingTour({ open, onClose }: Props) {
   return createPortal(
     <div className="fixed inset-0 z-[100]" aria-live="polite">
       {/* Backdrop with spotlight cutout */}
-      <svg className="absolute inset-0 h-full w-full" style={{ pointerEvents: "auto" }} onClick={skip}>
+      <svg className="absolute inset-0 h-full w-full" style={{ pointerEvents: "auto" }}>
         <defs>
           <mask id="tour-mask">
             <rect width="100%" height="100%" fill="white" />

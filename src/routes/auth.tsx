@@ -25,23 +25,15 @@ function GoogleIcon() {
   );
 }
 
-function AppleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden fill="currentColor">
-      <path d="M16.365 1.43c0 1.14-.42 2.23-1.24 3.06-.86.88-2.3 1.56-3.4 1.47-.14-1.13.44-2.28 1.22-3.06.9-.88 2.44-1.55 3.42-1.47zM20.5 17.06c-.57 1.32-.84 1.9-1.58 3.06-1.02 1.62-2.46 3.65-4.25 3.66-1.6.02-2-1.03-4.17-1.02-2.17.01-2.62 1.04-4.21 1.03-1.79-.02-3.15-1.85-4.17-3.47C.36 16.7-.16 12.03 1.55 9.66 2.77 7.97 4.66 6.99 6.44 6.99c1.82 0 2.97 1 4.47 1 1.46 0 2.35-1 4.45-1 1.6 0 3.29.87 4.5 2.37-3.96 2.17-3.32 7.83.64 9.5z"/>
-    </svg>
-  );
-}
-
 function AuthPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
-  const [oauthLoading, setOauthLoading] = useState<"google" | "apple" | null>(null);
+  const [oauthLoading, setOauthLoading] = useState<"google" | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
 
-  async function oauth(provider: "google" | "apple") {
+  async function oauth(provider: "google") {
     setOauthLoading(provider);
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
@@ -94,16 +86,6 @@ function AuthPage() {
       >
         <GoogleIcon />
         <span className="ml-2">Continue with Google</span>
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        className="w-full"
-        disabled={oauthLoading !== null}
-        onClick={() => oauth("apple")}
-      >
-        <AppleIcon />
-        <span className="ml-2">Continue with Apple</span>
       </Button>
     </div>
   );
