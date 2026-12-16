@@ -147,3 +147,13 @@ case.
       format
 - [ ] Any resource name (Worker, project, service) explicitly set, not
       left on a template's default
+
+## RLS performance pass (2026-12-17)
+
+Supabase's linter flagged 24 policies that call `auth.uid()` directly (re-evaluated for every row) and 5 foreign keys with no index. Migration `20261216233209_rls_initplan_and_fk_indexes.sql` wraps each call as `(select auth.uid())` and adds the indexes. Nothing else about the policies changed (names, commands, roles and logic are identical).
+
+How it was checked: a throwaway transaction created four users (owner, view-only share, edit share, stranger), recorded what each could read, insert, update and delete, applied the migration, ran the same probe again, then rolled everything back. The before and after output was identical (view-only can't write, editor can't impersonate the owner, stranger sees nothing of other people's data). Repeat this kind of probe before any change to RLS on financial data.
+
+Deliberately NOT changed: the "multiple permissive policies" warnings (merging policies changes who can do what, for no real gain at this size) and the "unused index" notes (the app has few users, so almost no index has been used yet).
+
+Note: signing up creates a default account for each new user, so a brand-new user legitimately sees 1 account.
