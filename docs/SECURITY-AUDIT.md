@@ -233,3 +233,7 @@ breaking changes for build-tool-only issues.
   beta version and risk the build pipeline, for a vulnerability that
   only affects someone running `wrangler dev` locally on their own
   machine. Revisit once Cloudflare/Nitro ship a non-beta fix.
+
+## 2026-12-16: TanStack Start advisory (GHSA-qx66-fv34-fjm8)
+
+`npm audit` reported 5 critical findings: a reflected XSS in TanStack Start server-function responses, fixed in react-start >= 1.168.60 / start-server-core >= 1.169.39. `@tanstack/react-start` is now pinned to `~1.168.60` (resolves to 1.168.61), which stays on the same minor line. Do **not** jump to `^1.170`: it is a breaking release (the build fails). Result: 0 critical; the remaining high findings are in build/dev tooling (wrangler, miniflare, vite plugin), not in the deployed code path. Also corrected the stale Supabase project id in `supabase/config.toml`.
