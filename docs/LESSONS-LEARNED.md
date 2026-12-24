@@ -157,3 +157,11 @@ How it was checked: a throwaway transaction created four users (owner, view-only
 Deliberately NOT changed: the "multiple permissive policies" warnings (merging policies changes who can do what, for no real gain at this size) and the "unused index" notes (the app has few users, so almost no index has been used yet).
 
 Note: signing up creates a default account for each new user, so a brand-new user legitimately sees 1 account.
+
+## A secret key was committed in `.env` (2026-12-24)
+
+`.env` has been tracked in git since early in the project (it was committed before `.gitignore` listed it, and `.gitignore` does not un-track a file that is already tracked). It held a `MISTRAL_API_KEY` that nothing in the code uses, and an earlier, different key appears in the history too. With the repo public, both keys must be treated as leaked: **revoke them at console.mistral.ai → API keys**. Removing the line from the file does not un-leak a key that is in git history.
+
+What `.env` may contain: only the Supabase URL, project id and *publishable* key (those are public by design and are needed for the build). Never put a secret key there. Secrets go in Cloudflare (Worker → Settings → Variables and Secrets, or `wrangler secret put`) or GitHub Actions secrets, and local ones in `.dev.vars`, which is git-ignored.
+
+Rule: `git rm --cached <file>` is needed to stop tracking a file that was added before it was ignored.
