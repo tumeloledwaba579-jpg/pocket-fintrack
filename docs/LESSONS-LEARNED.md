@@ -165,3 +165,7 @@ Note: signing up creates a default account for each new user, so a brand-new use
 What `.env` may contain: only the Supabase URL, project id and *publishable* key (those are public by design and are needed for the build). Never put a secret key there. Secrets go in Cloudflare (Worker → Settings → Variables and Secrets, or `wrangler secret put`) or GitHub Actions secrets, and local ones in `.dev.vars`, which is git-ignored.
 
 Rule: `git rm --cached <file>` is needed to stop tracking a file that was added before it was ignored.
+
+## Supabase free plan pauses idle projects (2026-12-28)
+
+A free Supabase project is paused after about 7 days without activity. Waking it can take a minute and, once, our tooling got a "password authentication failed" error until it was fully awake. `.github/workflows/keep-supabase-awake.yml` sends one small API request every 4th day (and on demand from the Actions tab). If it ever fails the run turns red and GitHub emails the repo owner, which usually means the project is already paused: restore it in the Supabase dashboard. It uses only the publishable (anon) key, which is public by design. GitHub disables scheduled workflows after 60 days with no commits to the repo; re-enable it from the Actions tab if that happens. A paid Supabase plan removes the pausing entirely.

@@ -1,0 +1,44 @@
+name: Keep Supabase awake
+
+# Supabase's free plan pauses a project after about 7 days with no activity.
+# This sends one small request to the project's API every 4 days so it never
+# gets that quiet. If the project is already paused (or the API is down) the
+# request fails, the run turns red and GitHub emails you: that is the alert.
+#
+# Notes:
+#  - The key below is the *publishable* key. It is public by design (it ships
+#    in the browser bundle), so it is safe to keep in this file. Never put a
+#    secret / service_role key here.
+#  - GitHub switches off scheduled workflows in a repo that has had no commits
+#    for 60 days. If that happens, re-enable it from the Actions tab.
+#  - To run it right now: Actions tab -> "Keep Supabase awake" -> Run workflow.
+
+on:
+  schedule:
+    - cron: "17 6 */4 * *" # 06:17 UTC (08:17 SAST) every 4th day of the month
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: https://jfrwzklrnzzmdnzkromw.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impmcnd6a2xybnp6bWRuemtyb213Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDU3MzUsImV4cCI6MjA5NjY4MTczNX0.zkpUy9ACS6X95fNxQKnwQjJdbgwIQ2oQHnAJhFfQ5So
+    steps:
+      - name: Ping the Supabase API
+        run: |
+          # A real read through PostgREST, so the database wakes up and counts it
+          # as activity. RLS means an anonymous caller just gets an empty list.
+          status=$(curl -sS -o /tmp/ping.json -w "%{http_code}" --retry 3 --retry-delay 10 --max-time 30 \
+            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_PUBLISHABLE_KEY" \
+            "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1")
+          echo "HTTP $status"
+          cat /tmp/ping.json; echo
+          if [ "$status" != "200" ]; then
+            echo "::error::Supabase did not answer with 200. The project may be paused: open the Supabase dashboard and restore it."
+            exit 1
+          fi
