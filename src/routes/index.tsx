@@ -4,6 +4,14 @@ import { ArrowRight, BarChart3, PiggyBank, Wallet } from "lucide-react";
 
 export const Route = createFileRoute("/")({
   beforeLoad: async () => {
+    // A password-reset email can land here (Supabase falls back to the Site URL
+    // when /reset-password isn't in its allowed Redirect URLs). Without this the
+    // recovery session would be created and the user bounced straight into the
+    // dashboard without ever being asked for a new password. Check the URL
+    // BEFORE touching the Supabase client, which consumes and clears the hash.
+    if (typeof window !== "undefined" && /(^#|&)(type=recovery|error=)/.test(window.location.hash)) {
+      throw redirect({ to: "/reset-password", hash: window.location.hash.slice(1) });
+    }
     const { data: { session } } = await supabase.auth.getSession();
     if (session) throw redirect({ to: "/dashboard" });
   },

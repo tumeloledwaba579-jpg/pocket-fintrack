@@ -22,6 +22,7 @@ export const Route = createFileRoute("/reset-password")({
 function ResetPasswordPage() {
   const navigate = useNavigate();
   const [ready, setReady] = useState<"checking" | "ready" | "invalid">("checking");
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [show, setShow] = useState(false);
@@ -29,6 +30,18 @@ function ResetPasswordPage() {
 
   useEffect(() => {
     let settled = false;
+    // Supabase reports a bad or used link in the URL hash, e.g.
+    // #error=access_denied&error_code=otp_expired&error_description=...
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    if (hashParams.get("error")) {
+      setLinkError(
+        hashParams.get("error_code") === "otp_expired"
+          ? "This link has expired or was already used. Some email apps open links automatically, which uses them up."
+          : (hashParams.get("error_description")?.replace(/\+/g, " ") ?? null),
+      );
+      setReady("invalid");
+      return;
+    }
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session)) {
         settled = true;
@@ -40,10 +53,11 @@ function ResetPasswordPage() {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!settled && session) setReady("ready");
       else if (!settled) {
-        // Give the URL-hash handshake a moment before giving up.
+        // Give the URL-hash handshake time before giving up: it makes a network
+        // call, which can be slow on mobile or while the database wakes up.
         setTimeout(() => {
           if (!settled) setReady((r) => (r === "checking" ? "invalid" : r));
-        }, 2500);
+        }, 10000);
       }
     });
     return () => subscription.unsubscribe();
@@ -74,7 +88,8 @@ function ResetPasswordPage() {
               <AlertTriangle className="h-10 w-10 text-amber-500" />
               <h1 className="font-serif text-xl font-semibold">Link expired or invalid</h1>
               <p className="text-sm text-muted-foreground">
-                Password reset links only work once and expire after a short time.
+                {linkError ??
+                  "Password reset links only work once and expire after a short time."}{" "}
                 Request a new one to continue.
               </p>
               <Link to="/forgot-password">

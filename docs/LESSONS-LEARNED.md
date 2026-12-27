@@ -169,3 +169,14 @@ Rule: `git rm --cached <file>` is needed to stop tracking a file that was added 
 ## Supabase free plan pauses idle projects (2026-12-28)
 
 A free Supabase project is paused after about 7 days without activity. Waking it can take a minute and, once, our tooling got a "password authentication failed" error until it was fully awake. `.github/workflows/keep-supabase-awake.yml` sends one small API request every 4th day (and on demand from the Actions tab). If it ever fails the run turns red and GitHub emails the repo owner, which usually means the project is already paused: restore it in the Supabase dashboard. It uses only the publishable (anon) key, which is public by design. GitHub disables scheduled workflows after 60 days with no commits to the repo; re-enable it from the Actions tab if that happens. A paid Supabase plan removes the pausing entirely.
+
+## Password reset: recovery link skipped the "new password" page (2026-12-28)
+
+**Symptom:** the reset email arrived, but clicking it either signed the user straight into the dashboard without asking for a new password, or showed "Link expired or invalid".
+
+**Causes and fixes:**
+1. Supabase only redirects to `/reset-password` if that exact URL is in *Authentication → URL Configuration → Redirect URLs*. Otherwise it falls back to the Site URL (the home page). The home route redirects any signed-in visitor to `/dashboard`, so the freshly created recovery session sent them there. Now `src/routes/index.tsx` checks the URL hash (`type=recovery` or `error=`) first, before touching the Supabase client (which consumes the hash), and forwards to `/reset-password` with the hash intact. The flow works even if the Redirect URL list is wrong.
+2. `/reset-password` gave up after 2.5 s. Verifying the link is a network call, so on mobile or while the database wakes it could time out. It now waits 10 s.
+3. Expired or already-used links (`#error=access_denied&error_code=otp_expired`) are now reported as such. Some email apps pre-open links and use them up.
+
+**Supabase settings that must be right** (dashboard, can't be set from code): Redirect URLs contains `https://<your-domain>/reset-password`; Site URL is the app's real address. On the free plan, Supabase's built-in email sender only delivers to your own team's addresses and is capped at a few emails per hour, so reset emails to other people can silently never arrive until custom SMTP is set up.
